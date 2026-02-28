@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   BarChart3,
   Bell,
+  Bot,
   Clock,
   Database,
   Eye,
@@ -52,6 +53,11 @@ export const PHARMACIST_MENU = [
     icon: Bell,
     path: '/pharmacist/notifications',
     badgeKey: 'notifications',
+  },
+  {
+    label: 'AI Assistant',
+    icon: Bot,
+    path: '/pharmacist/chat',
   },
 ];
 

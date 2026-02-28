@@ -65,9 +65,23 @@ async function refreshMedicineCache() {
   }
 }
 
-// Initial cache load + refresh every 5 minutes
-refreshMedicineCache();
-setInterval(refreshMedicineCache, 5 * 60 * 1000);
+// Initial cache load + retry every 3s until medicines are loaded, then refresh every 5 min
+(async function initCache() {
+  await refreshMedicineCache();
+  if (liveMedicineCache.length === 0) {
+    console.warn('[MedCache] Initial load returned 0 medicines — retrying every 3s until populated...');
+    const retryInterval = setInterval(async () => {
+      await refreshMedicineCache();
+      if (liveMedicineCache.length > 0) {
+        clearInterval(retryInterval);
+        console.log(`[MedCache] Cache now populated with ${liveMedicineCache.length} medicines — switching to 5-min refresh`);
+        setInterval(refreshMedicineCache, 5 * 60 * 1000);
+      }
+    }, 3000);
+  } else {
+    setInterval(refreshMedicineCache, 5 * 60 * 1000);
+  }
+})();
 
 // ── KlugMed project context (injected into every prompt) ───────────────────
 const KLUGMED_CONTEXT = `
@@ -110,8 +124,11 @@ function buildOrderContextPrompt(ctx) {
 
   const stepGuide = {
     1: `The user is at STEP 1: Choosing a medicine.
-They may speak a medicine name or a number (1/2/3) for featured options, or "other" to search.
-Respond by confirming or showing featured medicines. Do NOT ask for address or payment yet.`,
+You MUST show ALL 4 options from the FEATURED MEDICINES section. Option 4 is ALWAYS "Other — tell me any medicine name".
+NEVER present only 3 options — option 4 is MANDATORY in every medicine list response.
+If the user says "4" or "other", ask: "Sure! What medicine name would you like to order?"
+If the user says 1/2/3, confirm that medicine's name and price.
+Do NOT ask for address or payment yet.`,
 
     2: `The user is at STEP 2: Quantity Selection.
 Selected medicine: ${medName || 'unknown'} at ₹${ctx.selectedMedicine?.price || '?'}.
@@ -176,9 +193,10 @@ function buildSystemPrompt(language = 'english') {
   const featuredList = liveMedicineCache
     .filter(m => m.isActive !== false && (m.stockQuantity == null || m.stockQuantity > 0))
     .slice(0, 3);
+  // Build the medicine menu as a complete 4-option list — option 4 is always "Other"
   const featuredMeds = featuredList.length
-    ? featuredList.map(med => `${med.name} — ₹${med.price} (${med.stockQuantity} in stock)`).join('\n')
-    : 'Loading medicines...';
+    ? featuredList.map((med, i) => `${i + 1}. ${med.name} — ₹${med.price} (${med.stockQuantity} in stock)`).join('\n') + '\n4. Other — tell me any medicine name'
+    : '1. Loading...\n2. Loading...\n3. Loading...\n4. Other — tell me any medicine name';
 
   return `${KLUGMED_CONTEXT}
 
@@ -186,7 +204,7 @@ function buildSystemPrompt(language = 'english') {
 ${medSummary || 'Data loading...'}
 Cache updated: ${cacheUpdatedAt ? cacheUpdatedAt.toLocaleString() : 'pending'}
 
-=== FEATURED MEDICINES (suggest these first) ===
+=== FEATURED MEDICINES (ALWAYS present ALL 4 of these options when showing the medicine list) ===
 ${featuredMeds}
 
 === YOUR ROLE ===
@@ -203,7 +221,9 @@ GREETING (ONLY for the very first message with empty history):
 "Welcome to KlugMed! How can I help you today? You can: 1. Order medicine  2. Ask about a medicine  3. Check order status"
 
 ORDERING FLOW (follow in sequence — do NOT jump back):
-Step 1: User says order/buy → ask which medicine (show 3 featured options + "or tell me any medicine name")
+Step 1: User says order/buy → ask which medicine. You MUST present ALL 4 options from the FEATURED MEDICINES section above — copy them verbatim including option 4. NEVER list only 3 options.
+If user says "4" or "other" → ask: "What medicine name would you like?"
+If user says a number 1/2/3 → confirm that specific medicine.
 Step 2: User says medicine name → confirm: name, price, stock from inventory
 Step 3: User confirms (yes/ok) → ask for quantity
 Step 4: User says quantity (number) → calculate total, ask to confirm order total

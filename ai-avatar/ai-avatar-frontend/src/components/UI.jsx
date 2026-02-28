@@ -221,6 +221,10 @@ export const UI = ({ hidden, ...props }) => {
           transcript={transcript}
           lastMessage={message}
           onStateChange={(state) => { orderStateRef.current = state; }}
+          isListening={isListening}
+          isLoading={loading}
+          isBusy={isBusy}
+          isSpeaking={!!message}
         />
       </div>
 

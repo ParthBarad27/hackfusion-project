@@ -63,6 +63,17 @@ def do_transcribe(audio_path: str, language: str = None) -> dict:
 
 # ── Routes ────────────────────────────────────────────────────────────────────
 
+@app.route("/", methods=["GET"])
+def index():
+    return jsonify({
+        "service": "Faster-Whisper STT Server",
+        "status": "ok",
+        "model": MODEL_SIZE,
+        "device": DEVICE,
+        "endpoints": ["/health", "/models", "/asr", "/asr/json"]
+    })
+
+
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({

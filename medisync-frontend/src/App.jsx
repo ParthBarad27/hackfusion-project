@@ -81,6 +81,9 @@ const LowStockPage = lazy(
 const PharmacistNotificationsPage = lazy(
   () => import('./pages/pharmacist/PharmacistNotificationsPage'),
 );
+const PharmacistChatPage = lazy(
+  () => import('./pages/pharmacist/PharmacistChatPage'),
+);
 
 const AdminDashboard = lazy(
   () => import('./pages/admin/AdminDashboard'),
@@ -365,6 +368,16 @@ function App() {
             <ProtectedRoute role="pharmacist">
               <DashboardLayout>
                 <PharmacistNotificationsPage />
+              </DashboardLayout>
+            </ProtectedRoute>
+          )}
+        />
+        <Route
+          path="/pharmacist/chat"
+          element={(
+            <ProtectedRoute role="pharmacist">
+              <DashboardLayout>
+                <PharmacistChatPage />
               </DashboardLayout>
             </ProtectedRoute>
           )}

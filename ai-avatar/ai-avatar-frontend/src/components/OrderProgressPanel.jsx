@@ -91,9 +91,10 @@ function detectVoiceIntent(text, currentSubStep) {
 // ───────────────────────────────────────────────────────────────────────────
 // Main Component
 // ───────────────────────────────────────────────────────────────────────────
-export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
+export function OrderProgressPanel({ transcript, lastMessage, onStateChange, isListening, isLoading, isBusy, isSpeaking }) {
   const [subStep, setSubStep] = useState(0);            // 0=idle, 1-8=active step
   const [featuredMeds, setFeaturedMeds] = useState([]);
+  const [featuredLoading, setFeaturedLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -109,15 +110,40 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
   const [placedOrder, setPlacedOrder] = useState(null);
   const [orderError, setOrderError] = useState('');
   const prevTranscript = useRef('');
+  const featuredRetryRef = useRef(null);
   const razorpayKeyId = 'rzp_test_SK3yNBLIFAKi90';
 
-  // ── Fetch featured medicines on mount ───────────────────────────────────
-  useEffect(() => {
-    fetch(`${AVATAR_BACKEND}/medicines/featured`)
-      .then(r => r.json())
-      .then(d => { if (d.featured) setFeaturedMeds(d.featured); })
-      .catch(() => {});
+  // ── Fetch featured medicines — retry until cache is populated ───────────
+  const fetchFeatured = useCallback(async () => {
+    try {
+      const r = await fetch(`${AVATAR_BACKEND}/medicines/featured`);
+      const d = await r.json();
+      if (d.featured && d.featured.length > 0) {
+        setFeaturedMeds(d.featured);
+        setFeaturedLoading(false);
+      } else {
+        // Cache empty: retry in 3s (backend is still loading from MongoDB)
+        setFeaturedLoading(true);
+        featuredRetryRef.current = setTimeout(fetchFeatured, 3000);
+      }
+    } catch {
+      featuredRetryRef.current = setTimeout(fetchFeatured, 3000);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchFeatured();
+    return () => clearTimeout(featuredRetryRef.current);
+  }, [fetchFeatured]);
+
+  // ── Re-fetch featured medicines every time user enters Step 1 ───────────
+  useEffect(() => {
+    if (subStep === 1) {
+      clearTimeout(featuredRetryRef.current);
+      fetchFeatured();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subStep]);
 
   // ── Reset prevTranscript when step/search-state changes (allow re-speaking) ──
   useEffect(() => { prevTranscript.current = ''; }, [subStep, showSearch]);
@@ -232,43 +258,42 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
 
     // 1 → 2 : avatar confirms a specific medicine and shows its details
     if (subStep <= 1 && hasAny(t, [
-      "you've requested", "you have requested", 'here are its details',
+      "you've requested", "you have requested", "you've selected", "you have selected",
+      "you've chosen", "you have chosen", 'here are its details',
       'details for', 'found for you', 'would you like to proceed with ordering',
       'how many would you like', 'how many do you', 'what quantity',
+      'how many units', 'units would you like',
       'per tablet', 'per capsule', 'per strip', 'in stock',
+      'currently priced at', 'is available at', 'i found',
     ])) {
       if (selectedMed) {
-        // Already have medicine selected — just advance to quantity step
         setSubStep(2);
       } else if (showSearch && searchResults.length > 0) {
-        // Search results already loaded — pick best match
         selectMedicine(searchResults[0]);
       } else {
-        // Extract medicine name from avatar text:
-        // "You've requested Paracetamol." / "Here are details for Aspirin:"
         const nameMatch =
-          lastMessage.text.match(/you(?:'ve| have) requested ([A-Za-z0-9\s\-]+)[\.\,\!]/i) ||
-          lastMessage.text.match(/details for ([A-Za-z0-9\s\-]+)[:\.\,]/i) ||
+          lastMessage.text.match(/you(?:'ve|'ve| have) (?:selected|chosen|requested) ([A-Za-z0-9][A-Za-z0-9\s\-\.]+?)(?:\s+at\s+[₹\$]|\s+for\s+[₹\$]|[,\.!])/i) ||
+          lastMessage.text.match(/details for ([A-Za-z0-9\s\-]+)[:\.,]/i) ||
           lastMessage.text.match(/^([A-Za-z0-9\s\-]+) is an?\s/im);
         if (nameMatch) {
           const medName = nameMatch[1].trim();
-          // Open search with extracted name — auto-select will fire when 1 result found
           setShowSearch(true);
           setSearchQuery(medName);
         } else {
-          // Fallback: advance to step 2 so user can interact
           setSubStep(2);
         }
       }
       return;
     }
 
-    // 2 → 3 (cart) : avatar confirms item added / asks about cart
-    if (subStep === 2 && hasAny(t, [
-      'added to your cart', 'has been added', 'added successfully',
-      'added to cart', 'want to add more', 'continue shopping', 'proceed to checkout',
+    // 2 → 3 (cart) : avatar confirms item added / asks about cart options
+    if (subStep <= 2 && hasAny(t, [
+      'added to your cart', 'has been added', 'added successfully', 'added to cart',
+      'want to add more', 'add more medicine', 'would you like to add more',
+      'add another medicine', 'more medicine or proceed', 'proceed to checkout',
+      'continue shopping', 'ready for checkout', 'item has been',
     ])) {
-      setSubStep(3); // advance regardless — cart state may have just updated
+      setSubStep(3);
       return;
     }
 
@@ -283,10 +308,13 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
     }
 
     // 4 → 5 (delivery option) : avatar asks about delivery speed
+    // Guard: don't match 'standard' if it's inside 'standard delivery' and we're already past this step
     if (subStep <= 4 && hasAny(t, [
       'delivery option', 'delivery speed', 'which delivery', 'shipping option',
-      'standard delivery', 'express delivery', 'same day', '3-5 days',
+      'standard delivery', 'express delivery', '3-5 days',
       'delivery preference', 'how fast', 'delivery type',
+      'moving to payment', // avatar sometimes says this before asking delivery
+      'choose: 1. standard', 'choose: 1. free', '1. standard',
     ])) {
       if (subStep < 5) setSubStep(5);
       return;
@@ -307,6 +335,7 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
       'order summary', 'here is your order', 'here are the details of your order',
       'total amount', 'grand total', 'confirm your order', 'ready to place',
       'shall i place', 'confirm the order', 'order details are',
+      'confirm order?', '(yes/confirm', 'your order summary',
     ])) {
       if (subStep < 7) setSubStep(7);
       return;
@@ -317,9 +346,17 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
       'order has been placed', 'order placed', 'order confirmed',
       'order id', 'order number', 'order successfully', 'placed successfully',
       'your order is confirmed', 'thank you for your order',
+      'has been placed!', 'has been placed.', 'has been placed,',
     ])) {
-      // Only advance if the order was actually created (we have placedOrder)
-      if (placedOrder) setSubStep(8);
+      if (placedOrder) {
+        setSubStep(8);
+      } else if (cartItems.length > 0 && address.street && address.phone) {
+        // Avatar said order placed, cart & address filled — trigger real API call
+        placeOrder();
+      } else if (cartItems.length > 0 && !address.street) {
+        // Avatar skipped address step — send user there first
+        setSubStep(4);
+      }
       return;
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -361,6 +398,18 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchResults, searching]);
+
+  // ── Auto-revert from step 2 if no medicine was found (prevents forever spinner) ──
+  useEffect(() => {
+    if (subStep === 2 && !selectedMed) {
+      const t = setTimeout(() => {
+        setSubStep(1);
+        setShowSearch(true);
+      }, 2500);
+      return () => clearTimeout(t);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subStep, selectedMed]);
 
   // ── Validate address fields ──────────────────────────────────────────────
   const validateAddress = () => {
@@ -699,18 +748,75 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
         </div>
       </div>
 
+      {/* ── Live Processing Status Strip — always visible ─────────────── */}
+      {(() => {
+        const isActive = isListening || isLoading || isBusy || isSpeaking;
+        const dotColor = isListening ? '#ef4444' : isLoading ? '#f59e0b' : isSpeaking ? '#3b82f6' : '#34d399';
+        const bg       = isListening ? 'rgba(239,68,68,0.15)'  : isLoading ? 'rgba(251,191,36,0.15)' : isSpeaking ? 'rgba(96,165,250,0.15)' : 'rgba(52,211,153,0.08)';
+        const border   = isListening ? 'rgba(239,68,68,0.35)'  : isLoading ? 'rgba(251,191,36,0.35)' : isSpeaking ? 'rgba(96,165,250,0.35)' : 'rgba(52,211,153,0.2)';
+        const textColor= isListening ? '#fca5a5' : isLoading ? '#fde68a' : isSpeaking ? '#93c5fd' : '#6ee7b7';
+        const label    = isListening
+          ? (transcript ? `🎤 "${transcript.length > 30 ? transcript.slice(0, 30) + '…' : transcript}"` : '🎤 Listening…')
+          : isLoading   ? '⏳ Processing your request…'
+          : isSpeaking  ? '🔊 Avatar is speaking…'
+          : (isBusy     ? '🔄 Working…'
+                       : (transcript ? `💬 Heard: "${transcript.length > 28 ? transcript.slice(0, 28) + '…' : transcript}"` : '✅ Ready — speak or type'));
+        return (
+          <div style={{
+            margin: '0 12px 6px',
+            borderRadius: 8,
+            padding: '7px 12px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 11,
+            fontWeight: 600,
+            background: bg,
+            border: `1px solid ${border}`,
+            color: textColor,
+            transition: 'background 0.4s, border 0.4s, color 0.4s',
+          }}>
+            <span style={{
+              width: 7, height: 7, borderRadius: '50%', flexShrink: 0,
+              background: dotColor,
+              boxShadow: `0 0 6px ${dotColor}`,
+              animation: isActive ? 'pulse 1s infinite' : 'none',
+            }} />
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {label}
+            </span>
+          </div>
+        );
+      })()}
+
       {/* ── Active Step Panel (scrollable) ──────────────────────────────── */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '0 12px 12px' }}>
-
-        {/* ═══ IDLE / NOT STARTED ═══ */}
         {subStep === 0 && (
           <IdlePanel onStart={() => setSubStep(1)} />
+        )}
+
+        {/* ═══ LIVE ORDER PROGRESS CARD — always visible once order starts ═══ */}
+        {subStep >= 1 && (selectedMed || cartItems.length > 0) && (
+          <LiveOrderCard
+            selectedMed={selectedMed}
+            quantity={quantity}
+            cartItems={cartItems}
+            subtotal={cartSubtotal}
+            deliveryOption={deliveryOption}
+            paymentMethod={paymentMethod}
+            placedOrder={placedOrder}
+            subStep={subStep}
+            gst={gst}
+            deliveryFee={deliveryFee}
+            grandTotal={grandTotal}
+          />
         )}
 
         {/* ═══ STEP 1 — Medicine Selection ═══ */}
         {subStep === 1 && (
           <MedicineSelectionStep
             featuredMeds={featuredMeds}
+            featuredLoading={featuredLoading}
             showSearch={showSearch}
             searchQuery={searchQuery}
             searchResults={searchResults}
@@ -718,6 +824,8 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
             onSearchChange={setSearchQuery}
             onShowSearch={() => setShowSearch(true)}
             onSelect={selectMedicine}
+            onRefreshFeatured={fetchFeatured}
+            onRetrySearch={() => doSearch(searchQuery)}
           />
         )}
 
@@ -732,10 +840,27 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
           />
         )}
         {subStep === 2 && !selectedMed && (
-          <div className="flex flex-col items-center justify-center gap-3 py-8 px-4">
-            <div className="animate-spin text-3xl">⚙️</div>
-            <p className="text-sm text-gray-600 text-center">Locating medicine in our database…</p>
-            <button onClick={() => setSubStep(1)} className="text-xs text-blue-500 underline mt-1">← Go back to search</button>
+          <div>
+            <div style={{ display:'flex', alignItems:'center', gap:6, margin:'8px 0 10px', padding:'7px 10px', borderRadius:8, background:'rgba(251,191,36,0.1)', border:'1px solid rgba(251,191,36,0.25)' }}>
+              <span style={{ fontSize:14, animation:'pulse 1s infinite' }}>🔍</span>
+              <div>
+                <div style={{ color:'#fde68a', fontSize:11, fontWeight:600 }}>Searching medicine…</div>
+                <div style={{ color:'rgba(255,255,255,0.35)', fontSize:9 }}>Reverting to selection in a moment</div>
+              </div>
+            </div>
+            <MedicineSelectionStep
+              featuredMeds={featuredMeds}
+              featuredLoading={featuredLoading}
+              showSearch={true}
+              searchQuery={searchQuery}
+              searchResults={searchResults}
+              searching={searching}
+              onSearchChange={setSearchQuery}
+              onShowSearch={() => setShowSearch(true)}
+              onSelect={selectMedicine}
+              onRefreshFeatured={fetchFeatured}
+              onRetrySearch={() => doSearch(searchQuery)}
+            />
           </div>
         )}
 
@@ -834,6 +959,107 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange }) {
 // Sub-Components
 // ───────────────────────────────────────────────────────────────────────────
 
+// ── Live Order Progress Card ─────────────────────────────────────────────
+function LiveRow({ icon, label, value, sub, color, done }) {
+  return (
+    <div style={{ padding: '6px 12px', borderBottom: '1px solid rgba(255,255,255,0.05)', display: 'flex', alignItems: 'center', gap: 8 }}>
+      <span style={{ fontSize: 15, flexShrink: 0 }}>{icon}</span>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+          <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: 9, fontWeight: 700, letterSpacing: 0.5 }}>{label.toUpperCase()}</span>
+          {done && <span style={{ color: '#34d399', fontSize: 9 }}>✓</span>}
+        </div>
+        <div style={{ color: color || '#fff', fontWeight: 700, fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{value}</div>
+        {sub && <div style={{ color: 'rgba(255,255,255,0.3)', fontSize: 9 }}>{sub}</div>}
+      </div>
+    </div>
+  );
+}
+
+function LiveOrderCard({ selectedMed, quantity, cartItems, subtotal, deliveryOption, paymentMethod, placedOrder, subStep, gst, deliveryFee, grandTotal }) {
+  if (!selectedMed && cartItems.length === 0) return null;
+  return (
+    <div style={{ marginBottom: 10, borderRadius: 10, border: '1px solid rgba(255,204,126,0.3)', background: 'rgba(10,12,30,0.6)', overflow: 'hidden' }}>
+      <div style={{ padding: '7px 12px', background: 'rgba(255,204,126,0.12)', borderBottom: '1px solid rgba(255,204,126,0.2)', display: 'flex', alignItems: 'center', gap: 6 }}>
+        <span style={{ fontSize: 12 }}>📋</span>
+        <span style={{ color: '#ffcc7e', fontSize: 10, fontWeight: 700, letterSpacing: 1 }}>LIVE ORDER PROGRESS</span>
+        {placedOrder && <span style={{ marginLeft: 'auto', color: '#34d399', fontSize: 10, fontWeight: 700 }}>✅ CONFIRMED</span>}
+      </div>
+
+      {/* Selected medicine */}
+      {selectedMed && (
+        <LiveRow
+          icon="💊" label="Medicine"
+          value={selectedMed.name}
+          sub={`₹${selectedMed.price} per unit`}
+          color="#93c5fd"
+          done={cartItems.length > 0}
+        />
+      )}
+
+      {/* Cart items */}
+      {cartItems.map((item, i) => (
+        <LiveRow
+          key={i} icon="🛒" label={`Added to Cart`}
+          value={`${item.quantity}x ${item.medicine.name}`}
+          sub={`₹${item.medicine.price} × ${item.quantity} = ₹${item.total.toFixed(2)}`}
+          color="#34d399" done
+        />
+      ))}
+
+      {/* Cart subtotal */}
+      {cartItems.length > 0 && (
+        <LiveRow
+          icon="🧮" label="Cart Subtotal"
+          value={`₹${subtotal.toFixed(2)}`}
+          sub={`+₹${gst.toFixed(2)} GST (12%)`}
+          color="#a78bfa"
+        />
+      )}
+
+      {/* Delivery */}
+      {subStep >= 5 && (
+        <LiveRow
+          icon="🚚" label="Delivery Method"
+          value={deliveryOption === 'standard' ? 'Standard (Free, 3–5 days)' : deliveryOption === 'express' ? 'Express (+₹50, 1–2 days)' : 'Same-Day (+₹100)'}
+          color="#fb923c" done
+        />
+      )}
+
+      {/* Payment */}
+      {subStep >= 6 && (
+        <LiveRow
+          icon="💳" label="Payment Method"
+          value={paymentMethod === 'cod' ? 'Cash on Delivery' : 'Razorpay (Online)'}
+          color="#f472b6" done
+        />
+      )}
+
+      {/* Grand total */}
+      {subStep >= 7 && cartItems.length > 0 && (
+        <LiveRow
+          icon="🧾" label="Grand Total"
+          value={`₹${grandTotal.toFixed(2)}`}
+          sub={`Cart ₹${subtotal.toFixed(2)} + GST ₹${gst.toFixed(2)} + Delivery ₹${deliveryFee}`}
+          color="#ffcc7e"
+        />
+      )}
+
+      {/* Order Placed */}
+      {placedOrder && (
+        <div style={{ padding: '8px 12px', background: 'rgba(52,211,153,0.1)', borderTop: '1px solid rgba(52,211,153,0.25)', display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: 18 }}>✅</span>
+          <div>
+            <div style={{ color: '#34d399', fontWeight: 700, fontSize: 12 }}>Order Placed Successfully!</div>
+            <div style={{ color: 'rgba(255,255,255,0.45)', fontSize: 10 }}>Order ID: #{placedOrder.orderId}</div>
+            <div style={{ color: '#fde68a', fontSize: 10 }}>Total Paid: ₹{placedOrder.total?.toFixed(2)} via {placedOrder.paymentMethod}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function IdlePanel({ onStart }) {
   return (
     <div style={{ paddingTop: 20, textAlign: 'center' }}>
@@ -853,10 +1079,36 @@ function IdlePanel({ onStart }) {
   );
 }
 
-function MedicineSelectionStep({ featuredMeds, showSearch, searchQuery, searchResults, searching, onSearchChange, onShowSearch, onSelect }) {
+function MedicineSelectionStep({ featuredMeds, featuredLoading, showSearch, searchQuery, searchResults, searching, onSearchChange, onShowSearch, onSelect, onRefreshFeatured, onRetrySearch }) {
   return (
     <div style={{ paddingTop: 10 }}>
       <StepHeader step={1} title="Which medicine would you like to order?" />
+
+      {/* Loading shimmer for featured meds */}
+      {featuredLoading && featuredMeds.length === 0 && (
+        <div style={{ marginBottom: 6 }}>
+          {[1, 2, 3].map(i => (
+            <div key={i} style={{
+              ...medicineCardStyle,
+              cursor: 'default',
+              background: 'rgba(255,255,255,0.04)',
+              border: '1px solid rgba(255,255,255,0.07)',
+              animation: 'pulse 1.5s infinite',
+            }}>
+              <div style={{ width: 22, height: 14, borderRadius: 4, background: 'rgba(255,204,126,0.15)' }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ height: 12, borderRadius: 6, background: 'rgba(255,255,255,0.1)', marginBottom: 5, width: '70%' }} />
+                <div style={{ height: 10, borderRadius: 5, background: 'rgba(255,255,255,0.06)', width: '45%' }} />
+              </div>
+            </div>
+          ))}
+          <div style={{ color: 'rgba(255,255,255,0.35)', fontSize: 10, textAlign: 'center', marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5 }}>
+            <span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', background: '#ffcc7e', animation: 'pulse 1s infinite' }} />
+            Loading medicines from inventory…
+            <button onClick={onRefreshFeatured} style={{ marginLeft: 6, background: 'rgba(255,204,126,0.2)', border: '1px solid rgba(255,204,126,0.35)', color: '#ffcc7e', borderRadius: 4, padding: '1px 7px', fontSize: 9, cursor: 'pointer' }}>↺ Retry</button>
+          </div>
+        </div>
+      )}
 
       {featuredMeds.slice(0, 3).map((med, idx) => (
         <button key={med._id || idx} onClick={() => onSelect(med)} style={medicineCardStyle}>
@@ -920,7 +1172,11 @@ function MedicineSelectionStep({ featuredMeds, showSearch, searchQuery, searchRe
             </button>
           ))}
           {!searching && searchQuery && searchResults.length === 0 && (
-            <div style={{ color: '#f87171', fontSize: 11, marginTop: 6, textAlign: 'center' }}>❌ No medicines found for "{searchQuery}"</div>
+            <div style={{ marginTop: 6, textAlign: 'center' }}>
+              <div style={{ color: '#f87171', fontSize: 11, marginBottom: 5 }}>❌ No medicines found for "{searchQuery}"</div>
+              <button onClick={onRetrySearch} style={{ background: 'rgba(255,204,126,0.15)', border: '1px solid rgba(255,204,126,0.4)', color: '#ffcc7e', borderRadius: 5, padding: '3px 10px', fontSize: 10, cursor: 'pointer' }}>↺ Retry Search</button>
+              <div style={{ color: 'rgba(255,255,255,0.3)', fontSize: 9, marginTop: 3 }}>Server cache may still be warming up</div>
+            </div>
           )}
           {searchResults.length > 0 && (
             <div style={{ color: 'rgba(255,255,255,0.35)', fontSize: 10, marginTop: 4, textAlign: 'center' }}>🎙️ Say "one", "two", "three" to select</div>
