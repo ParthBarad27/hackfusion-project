@@ -1,0 +1,123 @@
+{
+  "nav": {
+    "home": "Startseite",
+    "medicines": "Medikamente",
+    "cart": "Warenkorb",
+    "notifications": "Benachrichtigungen",
+    "profile": "Profil",
+    "orders": "Bestellungen",
+    "chat": "Chat",
+    "login": "Anmelden",
+    "signup": "Registrieren",
+    "logout": "Abmelden",
+    "account": "Konto",
+    "searchPlaceholder": "Medikamente suchen..."
+  },
+  "home": {
+    "welcome": "Willkommen bei KlugMed",
+    "subtitle": "Ihre vertrauenswürdige Online-Apotheke",
+    "shopNow": "Jetzt kaufen",
+    "viewAll": "Alle anzeigen"
+  },
+  "medicines": {
+    "title": "Medikamente",
+    "addToCart": "In den Warenkorb",
+    "outOfStock": "Nicht vorrätig",
+    "inStock": "Auf Lager",
+    "price": "Preis",
+    "quantity": "Menge",
+    "category": "Kategorie",
+    "manufacturer": "Hersteller",
+    "description": "Beschreibung",
+    "noResults": "Keine Medikamente gefunden"
+  },
+  "cart": {
+    "title": "Warenkorb",
+    "empty": "Ihr Warenkorb ist leer",
+    "total": "Gesamt",
+    "checkout": "Zur Kasse",
+    "remove": "Entfernen",
+    "continueShopping": "Weiter einkaufen"
+  },
+  "orders": {
+    "title": "Meine Bestellungen",
+    "viewAll": "Alle Bestellungen anzeigen",
+    "noOrders": "Keine Bestellungen gefunden",
+    "orderId": "Bestellnummer",
+    "status": "Status",
+    "date": "Datum",
+    "amount": "Betrag",
+    "pending": "Ausstehend",
+    "confirmed": "Bestätigt",
+    "processing": "In Bearbeitung",
+    "shipped": "Versendet",
+    "delivered": "Zugestellt",
+    "cancelled": "Storniert"
+  },
+  "chat": {
+    "title": "KI-Medikamenten-Assistent",
+    "placeholder": "Ihre Nachricht eingeben...",
+    "send": "Senden",
+    "newChat": "Neuer Chat",
+    "voiceInput": "Spracheingabe",
+    "listening": "Höre zu... bitte sprechen",
+    "startChat": "Chat starten oder Sprache verwenden, um Medikamente zu bestellen",
+    "thinking": "Denke nach...",
+    "askAnything": "Fragen Sie alles über Medikamente",
+    "orderMedicine": "Medikament bestellen",
+    "trackOrder": "Bestellung verfolgen",
+    "refills": "Nachfüllungen",
+    "uploadRx": "Rezept hochladen",
+    "orderMedicinePrompt": "Ich möchte Medikamente bestellen",
+    "trackOrderPrompt": "Meine Bestellung verfolgen",
+    "refillPrompt": "Meine Medikamente auffüllen"
+  },
+  "profile": {
+    "title": "Mein Profil",
+    "editProfile": "Profil bearbeiten",
+    "name": "Vollständiger Name",
+    "email": "E-Mail",
+    "phone": "Telefonnummer",
+    "address": "Adresse",
+    "save": "Änderungen speichern",
+    "familyMembers": "Familienmitglieder",
+    "prescriptions": "Rezepte",
+    "recentOrders": "Letzte Bestellungen"
+  },
+  "payment": {
+    "success": "Bestellung erfolgreich aufgegeben!",
+    "continueShopping": "Weiter einkaufen",
+    "viewOrders": "Alle meine Bestellungen",
+    "orderNumber": "Bestellnummer"
+  },
+  "auth": {
+    "login": "Anmelden",
+    "signup": "Konto erstellen",
+    "email": "E-Mail-Adresse",
+    "password": "Passwort",
+    "forgotPassword": "Passwort vergessen?",
+    "noAccount": "Noch kein Konto?",
+    "hasAccount": "Bereits ein Konto?",
+    "name": "Vollständiger Name"
+  },
+  "common": {
+    "loading": "Laden...",
+    "error": "Etwas ist schiefgelaufen",
+    "retry": "Erneut versuchen",
+    "cancel": "Abbrechen",
+    "confirm": "Bestätigen",
+    "close": "Schließen",
+    "save": "Speichern",
+    "edit": "Bearbeiten",
+    "delete": "Löschen",
+    "search": "Suchen",
+    "back": "Zurück",
+    "next": "Weiter",
+    "previous": "Zurück"
+  },
+  "language": {
+    "en": "English",
+    "hi": "हिन्दी",
+    "de": "Deutsch"
+  }
+}

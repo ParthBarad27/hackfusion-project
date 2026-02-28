@@ -1,0 +1,21 @@
+{
+  "name": "avatar-therapy-bot-backend",
+  "version": "1.0.0",
+  "description": "Backend for the 3D Avatar Therapy Bot with Groq AI",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon index.js --ext js"
+  },
+  "author": "KlugMed",
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "mongoose": "^9.2.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  }
+}

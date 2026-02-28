@@ -1,0 +1,1301 @@
+{
+  "name": "Voice Order Agent - Prescription to Payment",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "voice-order",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-001",
+      "name": "Voice Order Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [240, 400],
+      "webhookId": "voice-order-webhook-001",
+      "notes": "Entry point. Receives: { userId, message, isVoice, audioBuffer, sessionId, phone, from }"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "cond-voice",
+              "leftValue": "={{ $json.body.isVoice }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-002",
+      "name": "Is Voice Input?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [460, 400],
+      "notes": "TRUE → Speech-to-Text. FALSE → use text directly."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.elevenlabs.io/v1/speech-to-text",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "audio", "value": "={{ $json.body.audioBuffer }}" },
+            { "name": "model_id", "value": "scribe_v1" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-003",
+      "name": "Speech to Text (ElevenLabs)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [680, 260],
+      "notes": "Converts voice audio to text. Returns { text: '...' }"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "merge-1",
+              "name": "message",
+              "value": "={{ $json.text || $('Voice Order Webhook').item.json.body.message }}",
+              "type": "string"
+            },
+            {
+              "id": "merge-2",
+              "name": "userId",
+              "value": "={{ $('Voice Order Webhook').item.json.body.userId }}",
+              "type": "string"
+            },
+            {
+              "id": "merge-3",
+              "name": "sessionId",
+              "value": "={{ $('Voice Order Webhook').item.json.body.sessionId }}",
+              "type": "string"
+            },
+            {
+              "id": "merge-4",
+              "name": "phone",
+              "value": "={{ $('Voice Order Webhook').item.json.body.phone }}",
+              "type": "string"
+            },
+            {
+              "id": "merge-5",
+              "name": "isVoice",
+              "value": "={{ $('Voice Order Webhook').item.json.body.isVoice || false }}",
+              "type": "boolean"
+            },
+            {
+              "id": "merge-6",
+              "name": "language",
+              "value": "={{ $('Voice Order Webhook').item.json.body.language || 'en' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-004",
+      "name": "Normalize Message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [900, 400],
+      "notes": "Merges STT output or raw text into unified { message, userId, sessionId, phone, isVoice, language }"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst inputData = items[0].json;\nconst sessionId = inputData.sessionId || inputData.userId || inputData.phone;\nif (!sessionId) throw new Error('No session identifier found');\n\nlet sessionData = {\n  sessionId,\n  userId: inputData.userId || sessionId,\n  messageHistory: [],\n  context: {},\n  createdAt: new Date().toISOString(),\n  lastActivity: new Date().toISOString()\n};\n\n// In production replace with actual DB lookup:\n// const existingSession = await db.sessions.findOne({ sessionId });\nconst existingSession = null;\n\nif (existingSession) {\n  sessionData = existingSession;\n  sessionData.messageHistory = (sessionData.messageHistory || []).slice(-10);\n  sessionData.lastActivity = new Date().toISOString();\n} else {\n  sessionData.isNewSession = true;\n}\n\nconst currentMessage = {\n  role: 'user',\n  content: inputData.message,\n  timestamp: new Date().toISOString(),\n  messageType: inputData.isVoice ? 'voice' : 'text'\n};\nsessionData.messageHistory.push(currentMessage);\nsessionData.context = {\n  conversationLength: sessionData.messageHistory.length,\n  lastMessages: sessionData.messageHistory.slice(-5),\n  userInfo: { userId: sessionData.userId, sessionId: sessionData.sessionId }\n};\n\nreturn [{ json: { ...inputData, session: sessionData, messageHistory: sessionData.messageHistory, context: sessionData.context, isNewSession: sessionData.isNewSession || false } }];"
+      },
+      "id": "node-005",
+      "name": "Load Session Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 400],
+      "notes": "Loads last 10 messages from session for conversational memory. Replace null with DB lookup in production."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst inputData = items[0].json;\nconst messageText = inputData.message || '';\n\nconst hindiKeywords = ['मुझे','चाहिए','दवाई','बुखार','दवा'];\nconst marathiKeywords = ['मला','हवे','औषध','आजार'];\n\nlet hi = 0, mr = 0;\nfor (const kw of hindiKeywords) if (messageText.includes(kw)) hi++;\nfor (const kw of marathiKeywords) if (messageText.includes(kw)) mr++;\n\nlet detectedLanguage = 'en';\nif (hi > 0 || mr > 0) {\n  detectedLanguage = hi >= mr ? 'hi' : 'mr';\n}\n\nreturn [{ json: { ...inputData, detectedLanguage, languageConfidence: { hindiMatches: hi, marathiMatches: mr }, originalMessage: messageText } }];"
+      },
+      "id": "node-006",
+      "name": "Detect Language",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 400],
+      "notes": "Detects Hindi / Marathi / English by keyword matching. Extend keywords as needed."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Conversation history (last 5 turns):\n{{ $json.session.messageHistory.slice(-5).map(m => m.role + ': ' + m.content).join('\\n') }}\n\nCurrent user message: {{ $json.message }}\n\nClassify the intent.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are a pharmacy order assistant. Classify the user's intent as ONE of:\n- order_medicine : user wants to order/buy/purchase medicines\n- prescription_upload : user wants to upload or has a prescription image\n- check_order_status : asking about an existing order\n- refill_reminder : asking about refills\n- general_query : health/medicine questions\n- complaint : issue with order\n\nReturn JSON: { intent, confidence (0-1), extractedEntities: { medicines: [], quantity: null, deliveryType: null } }"
+        }
+      },
+      "id": "node-007",
+      "name": "Intent Classifier (Groq)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [1560, 400],
+      "notes": "Uses Groq LLaMA to classify intent and extract medicine names from the message."
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"intent\": { \"type\": \"string\", \"enum\": [\"order_medicine\",\"prescription_upload\",\"check_order_status\",\"refill_reminder\",\"general_query\",\"complaint\"] },\n    \"confidence\": { \"type\": \"number\", \"minimum\": 0, \"maximum\": 1 },\n    \"extractedEntities\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"medicines\": { \"type\": \"array\", \"items\": { \"type\": \"string\" } },\n        \"quantity\": { \"type\": [\"number\",\"null\"] },\n        \"deliveryType\": { \"type\": [\"string\",\"null\"] }\n      }\n    }\n  }\n}"
+      },
+      "id": "node-008",
+      "name": "Intent Schema Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [1700, 600],
+      "notes": "Enforces structured JSON output from Intent Classifier."
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "llama-3.3-70b-versatile",
+          "cachedResultName": "llama-3.3-70b-versatile"
+        },
+        "options": {
+          "baseURL": "https://api.groq.com/openai/v1",
+          "temperature": 0.3
+        }
+      },
+      "id": "node-009",
+      "name": "Groq LLM - Intent",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [1700, 200],
+      "notes": "Groq LLaMA 70B model for intent classification. Set GROQ_API_KEY in n8n credentials."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "conf-check",
+              "leftValue": "={{ $json.output.confidence }}",
+              "rightValue": 0.65,
+              "operator": { "type": "number", "operation": "gte" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-010",
+      "name": "Confidence >= 0.65?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1780, 400],
+      "notes": "Low confidence → ask user to clarify. High confidence → proceed."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "clarify-1",
+              "name": "agentResponse",
+              "value": "I'm not sure what you need. Could you please say: 'I want to order medicines', 'I have a prescription', or 'Check my order status'?",
+              "type": "string"
+            },
+            {
+              "id": "clarify-2",
+              "name": "intent",
+              "value": "clarification_needed",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-011",
+      "name": "Ask for Clarification",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [2000, 560],
+      "notes": "Sent back to user when intent confidence is too low."
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true },
+                "conditions": [{ "leftValue": "={{ $json.output.intent }}", "rightValue": "order_medicine", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Order Medicine"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true },
+                "conditions": [{ "leftValue": "={{ $json.output.intent }}", "rightValue": "prescription_upload", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Prescription Upload"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true },
+                "conditions": [{ "leftValue": "={{ $json.output.intent }}", "rightValue": "check_order_status", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Order Status"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true },
+                "conditions": [{ "leftValue": "={{ $json.output.intent }}", "rightValue": "general_query", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "General Query"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-012",
+      "name": "Route by Intent",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [2000, 400],
+      "notes": "Routes to: Order Medicine | Prescription Upload | Order Status | General Query"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5000/api/v1/medicines/extract",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            { "name": "message", "value": "={{ $json.message }}" },
+            { "name": "userId", "value": "={{ $json.session.userId }}" },
+            { "name": "sessionId", "value": "={{ $json.session.sessionId }}" },
+            { "name": "extractedEntities", "value": "={{ JSON.stringify($json.output.extractedEntities || {}) }}" },
+            { "name": "messageHistory", "value": "={{ JSON.stringify($json.session.messageHistory.slice(-5)) }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-013",
+      "name": "Extract Medicines from Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [2220, 260],
+      "notes": "Calls backend medicine extraction API. Returns { medicines: [{ name, qty, dosage, timing }] }"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "prescription-image-upload",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-014",
+      "name": "Prescription Image Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [2220, 400],
+      "webhookId": "prescription-image-webhook-001",
+      "notes": "Receives multipart form-data with prescription image. { userId, sessionId, image (binary) }"
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "id": "node-015",
+      "name": "OCR Extract Text from Image",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [2440, 400],
+      "notes": "Extracts raw text from prescription image/PDF using built-in OCR."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "ocr-conf",
+              "leftValue": "={{ $json.ocrConfidence || 0.9 }}",
+              "rightValue": 0.5,
+              "operator": { "type": "number", "operation": "gte" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-016",
+      "name": "OCR Confidence Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [2660, 400],
+      "notes": "If OCR confidence < 0.5 ask user to re-upload a clearer image."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text || $json.extractedText || $json.data }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are a prescription data extraction specialist. From the OCR text extract:\n- doctorName, registrationNo, hospitalName\n- patientName, prescriptionDate\n- medicines: array of { name, dosage, frequency, duration, quantity, whenToTake }\n- signaturePresent (bool), stampPresent (bool)\n- confidence: { overall, dateField, doctorField, medicineField }\n\nReturn ONLY valid JSON, no markdown."
+        }
+      },
+      "id": "node-017",
+      "name": "Prescription Data Extractor (Groq)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [2880, 340],
+      "notes": "AI extracts structured medicine data from OCR text."
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\"doctorName\":\"Dr. Rajesh Kumar\",\"registrationNo\":\"MH-12345\",\"hospitalName\":\"City General\",\"patientName\":\"John Doe\",\"prescriptionDate\":\"2025-01-15\",\"medicines\":[{\"name\":\"Paracetamol\",\"dosage\":\"500mg\",\"frequency\":\"twice daily\",\"duration\":\"5 days\",\"quantity\":10,\"whenToTake\":\"after breakfast\"}],\"signaturePresent\":true,\"stampPresent\":true,\"confidence\":{\"overall\":0.95,\"dateField\":0.98,\"doctorField\":0.92,\"medicineField\":0.96}}"
+      },
+      "id": "node-018",
+      "name": "Parse Prescription JSON",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [2880, 560],
+      "notes": "Enforces structured prescription JSON schema."
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "llama-3.3-70b-versatile",
+          "cachedResultName": "llama-3.3-70b-versatile"
+        },
+        "options": {
+          "baseURL": "https://api.groq.com/openai/v1",
+          "temperature": 0.1
+        }
+      },
+      "id": "node-019",
+      "name": "Groq LLM - Prescription",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [2880, 160],
+      "notes": "Groq LLaMA for prescription extraction. Low temperature for accuracy."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cart-1",
+              "name": "medicines",
+              "value": "={{ $json.output?.medicines || $json.medicines || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "cart-2",
+              "name": "userId",
+              "value": "={{ $json.userId || $('Voice Order Webhook').item.json.body.userId }}",
+              "type": "string"
+            },
+            {
+              "id": "cart-3",
+              "name": "sessionId",
+              "value": "={{ $json.sessionId || $('Voice Order Webhook').item.json.body.sessionId }}",
+              "type": "string"
+            },
+            {
+              "id": "cart-4",
+              "name": "prescriptionData",
+              "value": "={{ $json.output || {} }}",
+              "type": "object"
+            },
+            {
+              "id": "cart-5",
+              "name": "cartStage",
+              "value": "CONFIRM_MEDICINES",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-020",
+      "name": "Build Cart from Medicines",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [3100, 400],
+      "notes": "Assembles cart object from extracted medicines. cartStage drives the conversation flow."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Medicines in cart:\n{{ JSON.stringify($json.medicines, null, 2) }}\n\nUser said: {{ $('Voice Order Webhook').item.json.body.message || 'Please confirm' }}\n\nGenerate a friendly voice-readable confirmation message listing all medicines with qty and timing. Ask: 'Is this correct? Say yes to confirm or tell me what to change.'",
+        "options": {
+          "systemMessage": "You are PharmaCare voice assistant. Be brief, warm, and clear. Speak in simple Indian English. Format for text-to-speech — no markdown, no bullet points, use commas and natural pauses."
+        }
+      },
+      "id": "node-021",
+      "name": "Generate Cart Confirmation Message",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [3320, 400],
+      "notes": "Generates natural voice message to read out the cart to the user."
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "llama-3.3-70b-versatile",
+          "cachedResultName": "llama-3.3-70b-versatile"
+        },
+        "options": {
+          "baseURL": "https://api.groq.com/openai/v1",
+          "temperature": 0.6
+        }
+      },
+      "id": "node-022",
+      "name": "Groq LLM - Cart Confirm",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [3320, 240],
+      "notes": "LLM for generating cart confirmation voice message."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "family-check",
+              "leftValue": "={{ $json.cartStage }}",
+              "rightValue": "ASK_FAMILY",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-023",
+      "name": "Cart Confirmed by User?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [3540, 400],
+      "notes": "Waits for user to say 'yes' / 'confirm'. Frontend sets cartStage=ASK_FAMILY after user confirms."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fam-1",
+              "name": "agentResponse",
+              "value": "Is this order for yourself or for a family member? If it is for a family member, please tell me their name.",
+              "type": "string"
+            },
+            {
+              "id": "fam-2",
+              "name": "cartStage",
+              "value": "WAITING_FAMILY_ANSWER",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-024",
+      "name": "Ask: For Yourself or Family?",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [3760, 260],
+      "notes": "Asks family member question. Maps to Check Family Member node in original workflow."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst data = items[0].json;\nconst msg = (data.message || '').toLowerCase();\n\n// Detect family member from message\nconst familyKeywords = { father: 'Father', mother: 'Mother', wife: 'Wife', husband: 'Husband', son: 'Son', daughter: 'Daughter', child: 'Child', brother: 'Brother', sister: 'Sister', grandfather: 'Grandfather', grandmother: 'Grandmother' };\nlet familyMemberName = null;\nfor (const [keyword, label] of Object.entries(familyKeywords)) {\n  if (msg.includes(keyword)) { familyMemberName = label; break; }\n}\n\n// Check if it is for self\nconst forSelf = !familyMemberName && (msg.includes('myself') || msg.includes('me') || msg.includes('self'));\n\n// Extract custom name if mentioned with 'for'\nif (!familyMemberName && !forSelf) {\n  const nameMatch = msg.match(/for\\s+([a-zA-Z]+)/);\n  if (nameMatch) familyMemberName = nameMatch[1].charAt(0).toUpperCase() + nameMatch[1].slice(1);\n}\n\nreturn [{\n  json: {\n    ...data,\n    forSelf: forSelf || !familyMemberName,\n    familyMemberName: familyMemberName,\n    cartStage: 'ASK_DELIVERY'\n  }\n}];"
+      },
+      "id": "node-025",
+      "name": "Parse Family Member Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3760, 400],
+      "notes": "Parses user's voice response to detect family member name. E.g. 'It is for my father' → familyMemberName: 'Father'"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true },
+                "conditions": [{ "leftValue": "={{ $json.cartStage }}", "rightValue": "ASK_DELIVERY", "operator": { "type": "string", "operation": "equals" } }],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Ask Delivery"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-026",
+      "name": "Route to Delivery Question",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [3980, 400],
+      "notes": "Routes to delivery option question after family confirmation."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "del-msg-1",
+              "name": "agentResponse",
+              "value": "=Great! Now, which delivery option would you prefer? Option 1: Standard delivery, free of charge, takes 3 to 5 days. Option 2: Express delivery, 50 rupees, takes 1 to 2 days. Option 3: Emergency delivery, 200 rupees, delivered within 2 to 4 hours. Please say Standard, Express, or Emergency.",
+              "type": "string"
+            },
+            {
+              "id": "del-msg-2",
+              "name": "cartStage",
+              "value": "WAITING_DELIVERY_ANSWER",
+              "type": "string"
+            },
+            {
+              "id": "del-msg-3",
+              "name": "deliveryOptions",
+              "value": "={{ [{ id: 'standard', label: 'Standard', price: 0, days: '3-5 days' }, { id: 'express', label: 'Express', price: 50, days: '1-2 days' }, { id: 'emergency', label: 'Emergency', price: 200, days: '2-4 hours' }] }}",
+              "type": "array"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "node-027",
+      "name": "Ask: Delivery Option",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [4200, 400],
+      "notes": "Presents 3 delivery options to user. Standard / Express / Emergency."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst data = items[0].json;\nconst msg = (data.message || '').toLowerCase();\n\nlet selectedDelivery;\nif (msg.includes('emergency') || msg.includes('urgent') || msg.includes('today') || msg.includes('now') || msg.includes('asap')) {\n  selectedDelivery = { id: 'emergency', label: 'Emergency Delivery', price: 200, days: '2-4 hours' };\n} else if (msg.includes('express') || msg.includes('fast') || msg.includes('quick') || msg.includes('tomorrow')) {\n  selectedDelivery = { id: 'express', label: 'Express Delivery', price: 50, days: '1-2 days' };\n} else {\n  selectedDelivery = { id: 'standard', label: 'Standard Delivery', price: 0, days: '3-5 days' };\n}\n\n// Calculate cart totals\nconst medicines = data.medicines || [];\nconst subtotal = medicines.reduce((sum, med) => sum + ((med.price || 0) * (med.quantity || med.qty || 1)), 0);\nconst gst = Math.round(subtotal * 0.12);\nconst deliveryCharge = selectedDelivery.price;\nconst total = subtotal + gst + deliveryCharge;\n\nreturn [{\n  json: {\n    ...data,\n    selectedDelivery,\n    pricing: { subtotal, gst, deliveryCharge, total },\n    cartStage: 'CART_CONFIRMED'\n  }\n}];"
+      },
+      "id": "node-028",
+      "name": "Parse Delivery Choice + Calculate Total",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4420, 400],
+      "notes": "Parses delivery voice input, calculates subtotal + GST (12%) + delivery charge = total."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Cart summary:\nMedicines: {{ $json.medicines.map(m => m.name + ' x' + (m.quantity || m.qty || 1)).join(', ') }}\nSubtotal: ₹{{ $json.pricing.subtotal }}\nGST (12%): ₹{{ $json.pricing.gst }}\nDelivery ({{ $json.selectedDelivery.label }}): ₹{{ $json.pricing.deliveryCharge }}\nTotal: ₹{{ $json.pricing.total }}\n{{ $json.familyMemberName ? 'Ordering for: ' + $json.familyMemberName : '' }}\n\nGenerate a brief voice-readable order summary and ask the user to confirm payment. Tell them the total and ask them to choose: UPI, Card, Net Banking, or Cash on Delivery.",
+        "options": {
+          "systemMessage": "You are PharmaCare voice assistant. Be brief and clear. No markdown. Format for text-to-speech."
+        }
+      },
+      "id": "node-029",
+      "name": "Generate Cart Summary + Payment Ask",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [4640, 400],
+      "notes": "Reads out full cart summary and asks user to pick payment method."
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "llama-3.3-70b-versatile",
+          "cachedResultName": "llama-3.3-70b-versatile"
+        },
+        "options": {
+          "baseURL": "https://api.groq.com/openai/v1",
+          "temperature": 0.5
+        }
+      },
+      "id": "node-030",
+      "name": "Groq LLM - Cart Summary",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [4640, 240],
+      "notes": "LLM for generating cart summary voice message."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst data = items[0].json;\nconst msg = (data.message || '').toLowerCase();\n\n// Detect payment method from voice\nlet paymentMethod;\nif (msg.includes('upi') || msg.includes('gpay') || msg.includes('phonepe') || msg.includes('paytm')) {\n  paymentMethod = { id: 'upi', label: 'UPI', gatewayCode: 'upi' };\n} else if (msg.includes('card') || msg.includes('debit') || msg.includes('credit') || msg.includes('visa') || msg.includes('master')) {\n  paymentMethod = { id: 'card', label: 'Card Payment', gatewayCode: 'card' };\n} else if (msg.includes('net banking') || msg.includes('netbanking') || msg.includes('bank')) {\n  paymentMethod = { id: 'netbanking', label: 'Net Banking', gatewayCode: 'netbanking' };\n} else if (msg.includes('cash') || msg.includes('cod') || msg.includes('delivery')) {\n  paymentMethod = { id: 'cod', label: 'Cash on Delivery', gatewayCode: 'cod' };\n} else {\n  // Default prompt back\n  paymentMethod = null;\n}\n\nreturn [{\n  json: {\n    ...data,\n    paymentMethod,\n    cartStage: paymentMethod ? 'PAYMENT_METHOD_SELECTED' : 'WAITING_PAYMENT_METHOD'\n  }\n}];"
+      },
+      "id": "node-031",
+      "name": "Parse Payment Method from Voice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4860, 400],
+      "notes": "Parses user's voice payment choice. UPI / Card / Net Banking / COD."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "pay-check",
+              "leftValue": "={{ $json.cartStage }}",
+              "rightValue": "PAYMENT_METHOD_SELECTED",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-032",
+      "name": "Payment Method Selected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [5080, 400],
+      "notes": "If payment method detected → create Razorpay order. Else → ask again."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "pay-ask-1",
+              "name": "agentResponse",
+              "value": "Sorry, I did not catch your payment method. Please say UPI, Card, Net Banking, or Cash on Delivery.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-033",
+      "name": "Ask Payment Method Again",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [5300, 560],
+      "notes": "Re-prompts user when payment method was not understood."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.razorpay.com/v1/orders",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"amount\": $json.pricing.total * 100,\n  \"currency\": \"INR\",\n  \"receipt\": \"rcpt_\" + $json.userId + \"_\" + Date.now(),\n  \"notes\": {\n    \"userId\": $json.userId,\n    \"sessionId\": $json.sessionId,\n    \"familyMember\": $json.familyMemberName || \"self\",\n    \"deliveryType\": $json.selectedDelivery.id\n  }\n} }}",
+        "options": {}
+      },
+      "id": "node-034",
+      "name": "Create Razorpay Order",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [5300, 400],
+      "notes": "Creates Razorpay order. Returns { id, amount, currency, status }. Set Razorpay Key ID + Secret in credentials."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst data = items[0].json;\n\n// Generate order number\nconst now = new Date();\nconst dateStr = now.getFullYear().toString() + String(now.getMonth()+1).padStart(2,'0') + String(now.getDate()).padStart(2,'0');\nconst rand4 = String(Math.floor(1000 + Math.random() * 9000));\nconst orderNumber = `ORD-${dateStr}-${rand4}`;\n\nreturn [{\n  json: {\n    ...data,\n    orderNumber,\n    razorpayOrderId: data.id || data.razorpayOrderId,\n    orderStatus: 'PENDING_PAYMENT',\n    createdAt: now.toISOString(),\n    paymentLink: `https://payment.yourpharmacy.com/pay/${data.id}`,\n    cartStage: 'AWAITING_PAYMENT'\n  }\n}];"
+      },
+      "id": "node-035",
+      "name": "Generate Order Number",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [5520, 400],
+      "notes": "Generates ORD-YYYYMMDD-XXXX format order number."
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "orders",
+        "fields": "userId,sessionId,orderNumber,razorpayOrderId,medicines,pricing,selectedDelivery,paymentMethod,familyMemberName,forSelf,orderStatus,prescriptionData,createdAt",
+        "options": {}
+      },
+      "id": "node-036",
+      "name": "Save Order to MongoDB",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [5740, 400],
+      "notes": "Saves full order to MongoDB orders collection. Status = PENDING_PAYMENT."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Order number: {{ $json.orderNumber }}\nTotal: ₹{{ $json.pricing.total }}\nPayment method: {{ $json.paymentMethod.label }}\nDelivery: {{ $json.selectedDelivery.label }}\nPayment link: {{ $json.paymentLink }}\n\nGenerate a friendly voice message confirming the order has been created. Tell the user their order number, total amount, and that a payment link has been sent to their WhatsApp. Ask them to complete payment.",
+        "options": {
+          "systemMessage": "You are PharmaCare voice assistant. Be brief. No markdown. Format for text-to-speech."
+        }
+      },
+      "id": "node-037",
+      "name": "Generate Payment Confirmation Message",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [5960, 400],
+      "notes": "Generates voice message telling user to complete payment on the link sent to WhatsApp."
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "llama-3.3-70b-versatile",
+          "cachedResultName": "llama-3.3-70b-versatile"
+        },
+        "options": {
+          "baseURL": "https://api.groq.com/openai/v1",
+          "temperature": 0.5
+        }
+      },
+      "id": "node-038",
+      "name": "Groq LLM - Payment Confirm",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1,
+      "position": [5960, 240],
+      "notes": "LLM for payment confirmation voice message."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v18.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.WHATSAPP_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"messaging_product\": \"whatsapp\",\n  \"to\": $json.phone,\n  \"type\": \"text\",\n  \"text\": {\n    \"body\": \"Hi! Your PharmaCare order \" + $json.orderNumber + \" is ready for payment.\\n\\nTotal: ₹\" + $json.pricing.total + \"\\nPayment Method: \" + $json.paymentMethod.label + \"\\n\\nPay here: \" + $json.paymentLink + \"\\n\\nOrder will be confirmed once payment is received.\"\n  }\n} }}",
+        "options": {}
+      },
+      "id": "node-039",
+      "name": "Send WhatsApp Payment Link",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [6180, 260],
+      "notes": "Sends Razorpay payment link to user via WhatsApp. Set WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_ACCESS_TOKEN in n8n environment variables."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "tts-check",
+              "leftValue": "={{ $json.isVoice }}",
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-040",
+      "name": "Is Voice Response Needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [6180, 400],
+      "notes": "If original input was voice, convert agent response to audio via TTS."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "xi-api-key", "value": "={{ $env.ELEVENLABS_API_KEY }}" }
+          ]
+        },
+        "bodyParameters": {
+          "parameters": [
+            { "name": "text", "value": "={{ $json.output || $json.agentResponse }}" },
+            { "name": "model_id", "value": "eleven_multilingual_v2" },
+            { "name": "voice_settings", "value": "={{ { stability: 0.5, similarity_boost: 0.75 } }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-041",
+      "name": "Text to Speech (ElevenLabs)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [6400, 260],
+      "notes": "Converts agent text response to MP3 audio. Voice ID: 21m00Tcm4TlvDq8ikWAM (default). Set ELEVENLABS_API_KEY."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "final-1",
+              "name": "response",
+              "value": "={{ $json.output || $json.agentResponse || 'Your order has been placed successfully.' }}",
+              "type": "string"
+            },
+            {
+              "id": "final-2",
+              "name": "audioUrl",
+              "value": "={{ $json.audioUrl || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "final-3",
+              "name": "orderNumber",
+              "value": "={{ $json.orderNumber }}",
+              "type": "string"
+            },
+            {
+              "id": "final-4",
+              "name": "razorpayOrderId",
+              "value": "={{ $json.razorpayOrderId }}",
+              "type": "string"
+            },
+            {
+              "id": "final-5",
+              "name": "paymentLink",
+              "value": "={{ $json.paymentLink }}",
+              "type": "string"
+            },
+            {
+              "id": "final-6",
+              "name": "cartStage",
+              "value": "={{ $json.cartStage }}",
+              "type": "string"
+            },
+            {
+              "id": "final-7",
+              "name": "pricing",
+              "value": "={{ $json.pricing }}",
+              "type": "object"
+            },
+            {
+              "id": "final-8",
+              "name": "sessionId",
+              "value": "={{ $json.sessionId }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-042",
+      "name": "Format Final Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [6620, 400],
+      "notes": "Final clean response object returned to client."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "lang-check",
+              "leftValue": "={{ $json.detectedLanguage }}",
+              "rightValue": "en",
+              "operator": { "type": "string", "operation": "notEquals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-043",
+      "name": "Translation Needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [6400, 400],
+      "notes": "If language is Hindi or Marathi, translate the response before sending."
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.response }}",
+        "translateTo": "={{ $json.detectedLanguage }}"
+      },
+      "id": "node-044",
+      "name": "Translate Response",
+      "type": "n8n-nodes-base.googleTranslate",
+      "typeVersion": 2,
+      "position": [6620, 260],
+      "notes": "Translates agent response to Hindi (hi) or Marathi (mr) using Google Translate node."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  \"success\": true,\n  \"response\": $json.response,\n  \"audioUrl\": $json.audioUrl || null,\n  \"orderNumber\": $json.orderNumber || null,\n  \"razorpayOrderId\": $json.razorpayOrderId || null,\n  \"paymentLink\": $json.paymentLink || null,\n  \"cartStage\": $json.cartStage,\n  \"pricing\": $json.pricing || null,\n  \"sessionId\": $json.sessionId\n} }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [{ "name": "Content-Type", "value": "application/json" }]
+          }
+        }
+      },
+      "id": "node-045",
+      "name": "Send Response to Client",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [6840, 400],
+      "notes": "Returns JSON to client with: response text, audioUrl (if voice), orderNumber, paymentLink, cartStage."
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "collection": "chatsessions",
+        "fields": "sessionId,userId,message,agentResponse,intent,cartStage,timestamp",
+        "options": {}
+      },
+      "id": "node-046",
+      "name": "Log Conversation Turn",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [6840, 560],
+      "notes": "Logs every conversation turn to MongoDB for session history and analytics."
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "payment-confirmed",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-047",
+      "name": "Razorpay Payment Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [7060, 400],
+      "webhookId": "razorpay-payment-webhook-001",
+      "notes": "Razorpay calls this webhook after user completes payment. Set this URL in Razorpay Dashboard → Webhooks."
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst items = $input.all();\nconst body = items[0].json.body || items[0].json;\nconst headers = items[0].json.headers || {};\nconst receivedSig = headers['x-razorpay-signature'] || headers['X-Razorpay-Signature'];\nconst secret = process.env.RAZORPAY_WEBHOOK_SECRET || '';\nconst expectedSig = crypto.createHmac('sha256', secret).update(JSON.stringify(body)).digest('hex');\nconst isValid = receivedSig === expectedSig;\n\nreturn [{ json: {\n  signatureValid: isValid,\n  event: body.event,\n  paymentId: body.payload?.payment?.entity?.id,\n  razorpayOrderId: body.payload?.payment?.entity?.order_id,\n  amount: body.payload?.payment?.entity?.amount,\n  status: body.payload?.payment?.entity?.status,\n  method: body.payload?.payment?.entity?.method,\n  email: body.payload?.payment?.entity?.email,\n  contact: body.payload?.payment?.entity?.contact\n} }];"
+      },
+      "id": "node-048",
+      "name": "Verify Razorpay Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [7280, 400],
+      "notes": "Verifies HMAC SHA256 signature from Razorpay. Set RAZORPAY_WEBHOOK_SECRET in n8n environment."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "sig-valid",
+              "leftValue": "={{ $json.signatureValid }}",
+              "operator": { "type": "boolean", "operation": "true" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-049",
+      "name": "Signature Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [7500, 400],
+      "notes": "Rejects invalid webhook calls. 401 for bad signature."
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "collection": "orders",
+        "updateKey": "razorpayOrderId",
+        "fields": "orderStatus,paymentId,paidAt",
+        "options": {}
+      },
+      "id": "node-050",
+      "name": "Update Order Status to PAID",
+      "type": "n8n-nodes-base.mongoDb",
+      "typeVersion": 1.2,
+      "position": [7720, 320],
+      "notes": "Updates order status to PAID in MongoDB after Razorpay confirms payment."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5000/api/v1/warehouse/fulfillment",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"orderId\": $json.razorpayOrderId,\n  \"paymentId\": $json.paymentId,\n  \"triggerFulfillment\": true\n} }}",
+        "options": {}
+      },
+      "id": "node-051",
+      "name": "Trigger Warehouse Fulfillment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [7720, 480],
+      "notes": "Calls Warehouse Fulfillment Agent (Agent 2) to start packing and inventory deduction."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v18.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.WHATSAPP_ACCESS_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"messaging_product\": \"whatsapp\",\n  \"to\": $json.contact,\n  \"type\": \"text\",\n  \"text\": {\n    \"body\": \"✅ Payment confirmed! Your order is being packed and will be delivered soon. Thank you for choosing PharmaCare!\"\n  }\n} }}",
+        "options": {}
+      },
+      "id": "node-052",
+      "name": "Send Order Confirmed WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [7940, 400],
+      "notes": "Sends order confirmation message to user on WhatsApp after payment is verified."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{ \"status\": \"ok\" }",
+        "options": { "responseCode": 200 }
+      },
+      "id": "node-053",
+      "name": "Acknowledge Razorpay Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [8160, 400],
+      "notes": "Razorpay requires HTTP 200 within 5 seconds, otherwise retries."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{ \"success\": false, \"error\": \"Invalid signature\" }",
+        "options": { "responseCode": 401 }
+      },
+      "id": "node-054",
+      "name": "Reject Invalid Signature",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [7720, 560],
+      "notes": "Rejects tampered Razorpay webhook calls."
+    }
+  ],
+  "connections": {
+    "Voice Order Webhook": {
+      "main": [[{ "node": "Is Voice Input?", "type": "main", "index": 0 }]]
+    },
+    "Is Voice Input?": {
+      "main": [
+        [{ "node": "Speech to Text (ElevenLabs)", "type": "main", "index": 0 }],
+        [{ "node": "Normalize Message", "type": "main", "index": 0 }]
+      ]
+    },
+    "Speech to Text (ElevenLabs)": {
+      "main": [[{ "node": "Normalize Message", "type": "main", "index": 0 }]]
+    },
+    "Normalize Message": {
+      "main": [[{ "node": "Load Session Context", "type": "main", "index": 0 }]]
+    },
+    "Load Session Context": {
+      "main": [[{ "node": "Detect Language", "type": "main", "index": 0 }]]
+    },
+    "Detect Language": {
+      "main": [[{ "node": "Intent Classifier (Groq)", "type": "main", "index": 0 }]]
+    },
+    "Intent Schema Parser": {
+      "ai_outputParser": [[{ "node": "Intent Classifier (Groq)", "type": "ai_outputParser", "index": 0 }]]
+    },
+    "Groq LLM - Intent": {
+      "ai_languageModel": [[{ "node": "Intent Classifier (Groq)", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Intent Classifier (Groq)": {
+      "main": [[{ "node": "Confidence >= 0.65?", "type": "main", "index": 0 }]]
+    },
+    "Confidence >= 0.65?": {
+      "main": [
+        [{ "node": "Route by Intent", "type": "main", "index": 0 }],
+        [{ "node": "Ask for Clarification", "type": "main", "index": 0 }]
+      ]
+    },
+    "Route by Intent": {
+      "main": [
+        [{ "node": "Extract Medicines from Message", "type": "main", "index": 0 }],
+        [{ "node": "Prescription Image Webhook", "type": "main", "index": 0 }],
+        [{ "node": "Extract Medicines from Message", "type": "main", "index": 0 }],
+        [{ "node": "Extract Medicines from Message", "type": "main", "index": 0 }]
+      ]
+    },
+    "Prescription Image Webhook": {
+      "main": [[{ "node": "OCR Extract Text from Image", "type": "main", "index": 0 }]]
+    },
+    "OCR Extract Text from Image": {
+      "main": [[{ "node": "OCR Confidence Check", "type": "main", "index": 0 }]]
+    },
+    "OCR Confidence Check": {
+      "main": [
+        [{ "node": "Prescription Data Extractor (Groq)", "type": "main", "index": 0 }],
+        [{ "node": "Ask for Clarification", "type": "main", "index": 0 }]
+      ]
+    },
+    "Parse Prescription JSON": {
+      "ai_outputParser": [[{ "node": "Prescription Data Extractor (Groq)", "type": "ai_outputParser", "index": 0 }]]
+    },
+    "Groq LLM - Prescription": {
+      "ai_languageModel": [[{ "node": "Prescription Data Extractor (Groq)", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Prescription Data Extractor (Groq)": {
+      "main": [[{ "node": "Build Cart from Medicines", "type": "main", "index": 0 }]]
+    },
+    "Extract Medicines from Message": {
+      "main": [[{ "node": "Build Cart from Medicines", "type": "main", "index": 0 }]]
+    },
+    "Build Cart from Medicines": {
+      "main": [[{ "node": "Generate Cart Confirmation Message", "type": "main", "index": 0 }]]
+    },
+    "Groq LLM - Cart Confirm": {
+      "ai_languageModel": [[{ "node": "Generate Cart Confirmation Message", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Generate Cart Confirmation Message": {
+      "main": [[{ "node": "Cart Confirmed by User?", "type": "main", "index": 0 }]]
+    },
+    "Cart Confirmed by User?": {
+      "main": [
+        [{ "node": "Parse Family Member Response", "type": "main", "index": 0 }],
+        [{ "node": "Ask: For Yourself or Family?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Ask: For Yourself or Family?": {
+      "main": [[{ "node": "Send Response to Client", "type": "main", "index": 0 }]]
+    },
+    "Parse Family Member Response": {
+      "main": [[{ "node": "Route to Delivery Question", "type": "main", "index": 0 }]]
+    },
+    "Route to Delivery Question": {
+      "main": [[{ "node": "Ask: Delivery Option", "type": "main", "index": 0 }]]
+    },
+    "Ask: Delivery Option": {
+      "main": [[{ "node": "Parse Delivery Choice + Calculate Total", "type": "main", "index": 0 }]]
+    },
+    "Parse Delivery Choice + Calculate Total": {
+      "main": [[{ "node": "Generate Cart Summary + Payment Ask", "type": "main", "index": 0 }]]
+    },
+    "Groq LLM - Cart Summary": {
+      "ai_languageModel": [[{ "node": "Generate Cart Summary + Payment Ask", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Generate Cart Summary + Payment Ask": {
+      "main": [[{ "node": "Parse Payment Method from Voice", "type": "main", "index": 0 }]]
+    },
+    "Parse Payment Method from Voice": {
+      "main": [[{ "node": "Payment Method Selected?", "type": "main", "index": 0 }]]
+    },
+    "Payment Method Selected?": {
+      "main": [
+        [{ "node": "Create Razorpay Order", "type": "main", "index": 0 }],
+        [{ "node": "Ask Payment Method Again", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create Razorpay Order": {
+      "main": [[{ "node": "Generate Order Number", "type": "main", "index": 0 }]]
+    },
+    "Generate Order Number": {
+      "main": [[{ "node": "Save Order to MongoDB", "type": "main", "index": 0 }]]
+    },
+    "Save Order to MongoDB": {
+      "main": [[{ "node": "Generate Payment Confirmation Message", "type": "main", "index": 0 }]]
+    },
+    "Groq LLM - Payment Confirm": {
+      "ai_languageModel": [[{ "node": "Generate Payment Confirmation Message", "type": "ai_languageModel", "index": 0 }]]
+    },
+    "Generate Payment Confirmation Message": {
+      "main": [
+        [{ "node": "Send WhatsApp Payment Link", "type": "main", "index": 0 }],
+        [{ "node": "Is Voice Response Needed?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Is Voice Response Needed?": {
+      "main": [
+        [{ "node": "Text to Speech (ElevenLabs)", "type": "main", "index": 0 }],
+        [{ "node": "Translation Needed?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Text to Speech (ElevenLabs)": {
+      "main": [[{ "node": "Format Final Response", "type": "main", "index": 0 }]]
+    },
+    "Translation Needed?": {
+      "main": [
+        [{ "node": "Translate Response", "type": "main", "index": 0 }],
+        [{ "node": "Format Final Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Translate Response": {
+      "main": [[{ "node": "Format Final Response", "type": "main", "index": 0 }]]
+    },
+    "Format Final Response": {
+      "main": [
+        [{ "node": "Send Response to Client", "type": "main", "index": 0 }],
+        [{ "node": "Log Conversation Turn", "type": "main", "index": 0 }]
+      ]
+    },
+    "Razorpay Payment Webhook": {
+      "main": [[{ "node": "Verify Razorpay Signature", "type": "main", "index": 0 }]]
+    },
+    "Verify Razorpay Signature": {
+      "main": [[{ "node": "Signature Valid?", "type": "main", "index": 0 }]]
+    },
+    "Signature Valid?": {
+      "main": [
+        [
+          { "node": "Update Order Status to PAID", "type": "main", "index": 0 },
+          { "node": "Trigger Warehouse Fulfillment", "type": "main", "index": 0 }
+        ],
+        [{ "node": "Reject Invalid Signature", "type": "main", "index": 0 }]
+      ]
+    },
+    "Update Order Status to PAID": {
+      "main": [[{ "node": "Send Order Confirmed WhatsApp", "type": "main", "index": 0 }]]
+    },
+    "Send Order Confirmed WhatsApp": {
+      "main": [[{ "node": "Acknowledge Razorpay Webhook", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": ["pharmacy", "voice", "order", "prescription", "razorpay"]
+}

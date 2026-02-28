@@ -1,0 +1,70 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "emailbot",
+        "authentication": "basicAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1488,
+        10208
+      ],
+      "id": "8be0d855-b11e-4093-8bb2-c3945300d1c0",
+      "name": "Webhook",
+      "webhookId": "2a086fc9-d648-4767-9b05-14e2e673460b",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "m0dOjwVE28v7lc6y",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fromEmail": "anujsayankar@gmail.com",
+        "toEmail": "parthhb08@gmail.com",
+        "subject": "invoice",
+        "emailFormat": "text",
+        "text": "your message has been send completely\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        -1280,
+        10192
+      ],
+      "id": "9822ae3c-9d78-456a-b3d2-b69c71269c1b",
+      "name": "Send an Email",
+      "webhookId": "eb38ebc9-b244-419e-a327-a929e850e4f2",
+      "credentials": {
+        "smtp": {
+          "id": "HPOZUTZfcSds4ELx",
+          "name": "SMTP account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Send an Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "instanceId": "a581820f3739127a9760e404f36c7fa0bcae318adc73ffbfc4e9337963a4e8d0"
+  }
+}

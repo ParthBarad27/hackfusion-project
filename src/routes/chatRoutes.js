@@ -1,0 +1,59 @@
+const express = require('express');
+const router = express.Router();
+const { protect } = require('../middleware/auth');
+const { upload } = require('../middleware/upload');
+const {
+  startChat,
+  sendMessage,
+  sendVoiceMessage,
+  sendImageMessage,
+  getSession,
+  getChatHistory,
+  extractMedicines,
+  checkSafety,
+  createOrderFromChat,
+  endChat,
+  escalateToHuman,
+  sendMessageStream
+} = require('../controllers/chatController');
+
+// Prompt 81: Chat Routes
+
+// Start new chat session
+router.post('/start', protect, startChat);
+
+// Send text message
+router.post('/message', protect, sendMessage);
+
+// Stream chat response via SSE (groqApproch.md architecture)
+// Streams tokens in real-time — lower RPM/TPM pressure, faster UX
+router.post('/stream', protect, sendMessageStream);
+
+// Send voice message (with transcription)
+router.post('/voice', protect, sendVoiceMessage);
+
+// Send image message
+router.post('/image', protect, upload.single('image'), sendImageMessage);
+
+// Get specific session
+router.get('/session/:sessionId', protect, getSession);
+
+// Get user's chat history
+router.get('/history', protect, getChatHistory);
+
+// Extract medicines from conversation
+router.post('/session/:sessionId/extract', protect, extractMedicines);
+
+// Run safety check
+router.post('/session/:sessionId/safety', protect, checkSafety);
+
+// Create order from chat
+router.post('/session/:sessionId/order', protect, createOrderFromChat);
+
+// End chat session
+router.post('/session/:sessionId/end', protect, endChat);
+
+// Escalate to human support
+router.post('/session/:sessionId/escalate', protect, escalateToHuman);
+
+module.exports = router;

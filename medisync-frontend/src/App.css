@@ -1,0 +1,30 @@
+#root {
+  min-height: 100vh;
+}
+
+/* Speaker Animation Styles */
+@keyframes wave {
+  0% {
+    r: 8;
+    opacity: 1;
+  }
+  100% {
+    r: 40;
+    opacity: 0;
+  }
+}
+
+@keyframes bounce_dots {
+  0%, 100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(-6px);
+    opacity: 0.6;
+  }
+}
+
+svg circle {
+  animation: wave 1.5s cubic-bezier(0.4, 0.0, 0.6, 1.0) infinite;
+}

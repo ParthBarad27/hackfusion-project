@@ -1,0 +1,123 @@
+{
+  "nav": {
+    "home": "Home",
+    "medicines": "Medicines",
+    "cart": "Cart",
+    "notifications": "Notifications",
+    "profile": "Profile",
+    "orders": "Orders",
+    "chat": "Chat",
+    "login": "Login",
+    "signup": "Sign Up",
+    "logout": "Logout",
+    "account": "Account",
+    "searchPlaceholder": "Search medicines..."
+  },
+  "home": {
+    "welcome": "Welcome to KlugMed",
+    "subtitle": "Your trusted online pharmacy",
+    "shopNow": "Shop Now",
+    "viewAll": "View All"
+  },
+  "medicines": {
+    "title": "Medicines",
+    "addToCart": "Add to Cart",
+    "outOfStock": "Out of Stock",
+    "inStock": "In Stock",
+    "price": "Price",
+    "quantity": "Quantity",
+    "category": "Category",
+    "manufacturer": "Manufacturer",
+    "description": "Description",
+    "noResults": "No medicines found"
+  },
+  "cart": {
+    "title": "Shopping Cart",
+    "empty": "Your cart is empty",
+    "total": "Total",
+    "checkout": "Checkout",
+    "remove": "Remove",
+    "continueShopping": "Continue Shopping"
+  },
+  "orders": {
+    "title": "My Orders",
+    "viewAll": "View All Orders",
+    "noOrders": "No orders found",
+    "orderId": "Order ID",
+    "status": "Status",
+    "date": "Date",
+    "amount": "Amount",
+    "pending": "Pending",
+    "confirmed": "Confirmed",
+    "processing": "Processing",
+    "shipped": "Shipped",
+    "delivered": "Delivered",
+    "cancelled": "Cancelled"
+  },
+  "chat": {
+    "title": "AI Medicine Assistant",
+    "placeholder": "Type your message...",
+    "send": "Send",
+    "newChat": "New Chat",
+    "voiceInput": "Voice Input",
+    "listening": "Listening... speak now",
+    "startChat": "Start chatting or use voice to order medicines",
+    "thinking": "Thinking...",
+    "askAnything": "Ask anything about medicines",
+    "orderMedicine": "Order Medicine",
+    "trackOrder": "Track Order",
+    "refills": "Refills",
+    "uploadRx": "Upload Rx",
+    "orderMedicinePrompt": "I want to order medicines",
+    "trackOrderPrompt": "Track my order",
+    "refillPrompt": "Refill my medicines"
+  },
+  "profile": {
+    "title": "My Profile",
+    "editProfile": "Edit Profile",
+    "name": "Full Name",
+    "email": "Email",
+    "phone": "Phone Number",
+    "address": "Address",
+    "save": "Save Changes",
+    "familyMembers": "Family Members",
+    "prescriptions": "Prescriptions",
+    "recentOrders": "Recent Orders"
+  },
+  "payment": {
+    "success": "Order Placed Successfully!",
+    "continueShopping": "Continue Shopping",
+    "viewOrders": "View All My Orders",
+    "orderNumber": "Order Number"
+  },
+  "auth": {
+    "login": "Login",
+    "signup": "Create Account",
+    "email": "Email Address",
+    "password": "Password",
+    "forgotPassword": "Forgot Password?",
+    "noAccount": "Don't have an account?",
+    "hasAccount": "Already have an account?",
+    "name": "Full Name"
+  },
+  "common": {
+    "loading": "Loading...",
+    "error": "Something went wrong",
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "close": "Close",
+    "save": "Save",
+    "edit": "Edit",
+    "delete": "Delete",
+    "search": "Search",
+    "back": "Back",
+    "next": "Next",
+    "previous": "Previous"
+  },
+  "language": {
+    "en": "English",
+    "hi": "हिन्दी",
+    "de": "Deutsch"
+  }
+}
