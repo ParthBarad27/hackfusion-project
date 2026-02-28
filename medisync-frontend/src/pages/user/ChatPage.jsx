@@ -18,6 +18,9 @@ import {
   Upload,
   Save,
   Search,
+  Paperclip,
+  Image as ImageIcon,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { chatService } from '../../services/chat.service';
@@ -322,6 +325,76 @@ const MessageTypeRenderer = ({ message, onAction }) => {
     );
   }
 
+  // Prescription image upload (user message with preview)
+  if (message.type === 'prescription_upload') {
+    return (
+      <div className="space-y-2">
+        {message.imagePreview && (
+          <img
+            src={message.imagePreview}
+            alt="Prescription"
+            className="max-w-xs max-h-48 rounded-lg border border-gray-200 shadow-sm object-contain"
+          />
+        )}
+        <p className="text-sm text-gray-900 font-medium">{message.content}</p>
+      </div>
+    );
+  }
+
+  // Prescription OCR result (rich formatted)
+  if (message.type === 'prescription_ocr_result') {
+    const data = message.prescriptionData;
+    return (
+      <div className="space-y-3 max-w-xl">
+        {/* Render markdown-like content with formatting */}
+        <div className="prose prose-sm max-w-none text-gray-900">
+          {(message.content || '').split('\n').map((line, idx) => {
+            const trimmed = line.trim();
+            if (!trimmed) return <div key={idx} className="h-1" />;
+            if (trimmed.startsWith('## ')) {
+              return (
+                <h3 key={idx} className="text-base font-bold text-gray-900 mt-2 mb-1 flex items-center gap-2 border-b border-gray-200 pb-1">
+                  {trimmed.replace('## ', '')}
+                </h3>
+              );
+            }
+            if (trimmed.startsWith('### ✅')) {
+              return (
+                <h4 key={idx} className="text-sm font-bold text-green-700 mt-3 mb-1 bg-green-50 rounded-lg px-3 py-1.5 border border-green-200">
+                  {trimmed.replace('### ', '')}
+                </h4>
+              );
+            }
+            if (trimmed.startsWith('### ❌')) {
+              return (
+                <h4 key={idx} className="text-sm font-bold text-red-700 mt-3 mb-1 bg-red-50 rounded-lg px-3 py-1.5 border border-red-200">
+                  {trimmed.replace('### ', '')}
+                </h4>
+              );
+            }
+            // Bold text handling
+            const parts = trimmed.split(/(\*\*[^*]+\*\*)/g);
+            return (
+              <p key={idx} className="text-sm leading-relaxed text-gray-800">
+                {parts.map((part, pi) => {
+                  if (part.startsWith('**') && part.endsWith('**')) {
+                    return <strong key={pi} className="font-bold text-gray-900">{part.slice(2, -2)}</strong>;
+                  }
+                  return <span key={pi}>{part}</span>;
+                })}
+              </p>
+            );
+          })}
+        </div>
+
+        {/* Disclaimer */}
+        <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 mt-2">
+          <p className="text-xs text-amber-800 font-medium">⚠️ AI analysis may contain errors. Always verify with your doctor or pharmacist.</p>
+        </div>
+      </div>
+    );
+  }
+
   // Default text message
   return (
     <div>
@@ -365,6 +438,10 @@ export default function ChatPage() {
   const [showSavePrompt, setShowSavePrompt] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [isVoiceMode, setIsVoiceMode] = useState(false); // continuous voice dialog mode
+  const [attachedImage, setAttachedImage] = useState(null); // inline prescription image
+  const [attachedPreview, setAttachedPreview] = useState(null); // preview URL
+  const [isPrescriptionProcessing, setIsPrescriptionProcessing] = useState(false);
+  const attachInputRef = useRef(null);
   const recognitionRef = useRef(null);
 
   // ── Order Flow Hook ──────────────────────────────────────────────────
@@ -622,6 +699,12 @@ export default function ChatPage() {
   };
 
   const handleSend = async (overrideText) => {
+    // If image is attached, process prescription OCR instead of sending text
+    if (attachedImage) {
+      handleSendPrescriptionImage();
+      return;
+    }
+
     const text = (overrideText ?? input).trim();
     if (!text) return;
 
@@ -1106,6 +1189,211 @@ export default function ChatPage() {
       const file = Array.isArray(files) ? files[0] : files;
       setUploadedFile(file);
     }
+  };
+
+  // ── Inline Prescription Image Attachment ─────────────────────────────
+  const handleAttachImage = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+    if (!validTypes.includes(file.type)) {
+      toast.error('Please attach a JPG, PNG, or WEBP image of your prescription.');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error('File must be under 10 MB.');
+      return;
+    }
+    setAttachedImage(file);
+    const reader = new FileReader();
+    reader.onload = (ev) => setAttachedPreview(ev.target.result);
+    reader.readAsDataURL(file);
+  };
+
+  const clearAttachedImage = () => {
+    setAttachedImage(null);
+    setAttachedPreview(null);
+    if (attachInputRef.current) attachInputRef.current.value = '';
+  };
+
+  // ── Process inline prescription image via OCR ────────────────────────
+  const handleSendPrescriptionImage = async () => {
+    if (!attachedImage) return;
+    setIsPrescriptionProcessing(true);
+
+    // Show user message with image preview
+    const userMsg = {
+      id: Date.now(),
+      role: 'user',
+      content: '📋 Prescription image attached. Analyzing...',
+      type: 'prescription_upload',
+      imagePreview: attachedPreview,
+      timestamp: new Date(),
+    };
+    setMessages((prev) => [...prev, userMsg]);
+
+    // Convert file to base64
+    const base64 = attachedPreview.split(',')[1];
+    const mimeType = attachedImage.type || 'image/jpeg';
+    clearAttachedImage();
+
+    try {
+      // Call backend OCR pipeline: Gemini → Inventory → Ollama dosage
+      const result = await prescriptionService.chatOcr(base64, mimeType);
+
+      if (!result || !result.success) {
+        throw new Error(result?.error || 'OCR analysis failed');
+      }
+
+      const { available, unavailable, dosageInfo, abbreviations, medicinesFound, patient, doctor, diagnosis } = result;
+
+      // Build rich response message
+      let content = '';
+
+      if (medicinesFound === 0) {
+        content = `📋 I analyzed your prescription but couldn't extract any medicines. Please try with a clearer image or type the medicine names manually.`;
+        setMessages((prev) => [...prev, {
+          id: Date.now() + 1,
+          role: 'assistant',
+          content,
+          timestamp: new Date(),
+        }]);
+        setIsPrescriptionProcessing(false);
+        return;
+      }
+
+      // Header info
+      content += `## 📋 Prescription Analysis Results\n\n`;
+      if (patient) content += `**Patient:** ${patient}\n`;
+      if (doctor) content += `**Doctor:** ${doctor}\n`;
+      if (diagnosis) content += `**Diagnosis:** ${diagnosis}\n`;
+      content += `**Total Medicines Found:** ${medicinesFound}\n\n`;
+
+      // Medical abbreviations
+      if (abbreviations && Object.keys(abbreviations).length > 0) {
+        content += `### 🔤 Medical Abbreviations\n\n`;
+        Object.entries(abbreviations).forEach(([abbr, meaning]) => {
+          content += `**${abbr}** — ${meaning}\n`;
+        });
+        content += `\n`;
+      }
+
+      // Available medicines
+      if (available.length > 0) {
+        content += `### ✅ Available in Stock (${available.length})\n\n`;
+        available.forEach((med, i) => {
+          content += `**${i + 1}. ${med.matchedName}** — ₹${med.price}\n`;
+          content += `   📦 Stock: ${med.stockQuantity} | Qty: ${med.quantity} | Form: ${med.form}\n`;
+          if (med.frequency) content += `   ⏰ Frequency: ${med.frequency}\n`;
+          if (med.duration) content += `   📅 Duration: ${med.duration}\n`;
+
+          // Dosage info from Ollama
+          const info = findDosageInfo(dosageInfo, med.prescriptionName, med.matchedName);
+          if (info) {
+            content += `   💊 **Usage:** ${info.usage || 'N/A'}\n`;
+            content += `   🍽️ **When to eat:** ${info.when_to_eat || 'N/A'}\n`;
+            content += `   🕐 **Schedule:** ${info.schedule || 'N/A'}\n`;
+            if (info.precautions) content += `   ⚠️ **Precautions:** ${info.precautions}\n`;
+            if (info.side_effects) content += `   🔄 **Side effects:** ${info.side_effects}\n`;
+          }
+          content += `\n`;
+        });
+      }
+
+      // Unavailable medicines  
+      if (unavailable.length > 0) {
+        content += `### ❌ Not Available (${unavailable.length})\n\n`;
+        unavailable.forEach((med, i) => {
+          content += `**${i + 1}. ${med.prescriptionName}** — ${med.reason || 'Not in inventory'}\n`;
+
+          // Still show dosage info from Ollama even for unavailable
+          const info = findDosageInfo(dosageInfo, med.prescriptionName);
+          if (info) {
+            content += `   💊 **Usage:** ${info.usage || 'N/A'}\n`;
+            content += `   🍽️ **When to eat:** ${info.when_to_eat || 'N/A'}\n`;
+            content += `   🕐 **Schedule:** ${info.schedule || 'N/A'}\n`;
+          }
+          content += `\n`;
+        });
+      }
+
+      // Add assistant message with results
+      setMessages((prev) => [...prev, {
+        id: Date.now() + 1,
+        role: 'assistant',
+        content,
+        type: 'prescription_ocr_result',
+        prescriptionData: { available, unavailable, dosageInfo, abbreviations },
+        timestamp: new Date(),
+      }]);
+
+      // Auto-add available medicines to cart and trigger order flow
+      if (available.length > 0) {
+        // Directly add items to cart (bypasses step-by-step selection)
+        const cartEntries = available.map((med) => ({
+          _id: med.medicineId,
+          name: med.matchedName,
+          price: med.price,
+          form: med.form,
+          stockQuantity: med.stockQuantity,
+          genericName: med.genericName || '',
+          category: med.category || '',
+          quantity: med.quantity || 1,
+        }));
+        orderFlow.setCartItems((prev) => {
+          const merged = [...prev];
+          for (const item of cartEntries) {
+            const idx = merged.findIndex((m) => m._id?.toString() === item._id?.toString());
+            if (idx >= 0) {
+              merged[idx] = { ...merged[idx], quantity: merged[idx].quantity + item.quantity };
+            } else {
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+        // Jump directly to CART_REVIEW step
+        orderFlow.setStep(orderFlow.STEPS.CART_REVIEW);
+        // Show cart confirmation message
+        const cartTotal = available.reduce((s, m) => s + (m.price * (m.quantity || 1)), 0);
+        const cartMsg = `🛒 **${available.length} medicine(s) added to your cart!**\nSubtotal: ₹${cartTotal.toFixed(2)}\n\nClick **"Proceed to Checkout"** below or say "checkout" to continue with your order.`;
+
+        setMessages((prev) => [...prev, {
+          id: Date.now() + 2,
+          role: 'assistant',
+          content: cartMsg,
+          timestamp: new Date(),
+        }]);
+      }
+
+    } catch (err) {
+      console.error('Prescription OCR error:', err);
+      setMessages((prev) => [...prev, {
+        id: Date.now() + 1,
+        role: 'assistant',
+        content: `❌ Failed to analyze prescription: ${err.message || 'Unknown error'}. Please try again with a clearer image.`,
+        timestamp: new Date(),
+      }]);
+    } finally {
+      setIsPrescriptionProcessing(false);
+    }
+  };
+
+  // Helper: find dosage info from Ollama response (handles fuzzy key matching)
+  const findDosageInfo = (dosageInfo, ...names) => {
+    if (!dosageInfo || typeof dosageInfo !== 'object') return null;
+    for (const name of names) {
+      if (!name) continue;
+      // Exact match
+      if (dosageInfo[name]) return dosageInfo[name];
+      // Case-insensitive match
+      const lower = name.toLowerCase();
+      for (const key of Object.keys(dosageInfo)) {
+        if (key.toLowerCase() === lower) return dosageInfo[key];
+        if (key.toLowerCase().includes(lower) || lower.includes(key.toLowerCase())) return dosageInfo[key];
+      }
+    }
+    return null;
   };
 
   const handleUploadPrescription = async () => {
@@ -1594,6 +1882,37 @@ export default function ChatPage() {
               <button onClick={handleToggleVoiceMode} className="ml-auto text-white/80 hover:text-white font-bold text-xs border border-white/40 rounded px-2 py-0.5">Stop</button>
             </div>
           )}
+
+          {/* Prescription Processing Bar */}
+          {isPrescriptionProcessing && (
+            <div className="mb-2 flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-500 to-purple-500 px-4 py-2.5 text-white text-sm font-semibold shadow-lg animate-pulse">
+              <Spinner size="sm" />
+              <span>🔬 Analyzing prescription... Extracting medicines & checking inventory</span>
+            </div>
+          )}
+
+          {/* Attached Image Preview */}
+          {attachedPreview && (
+            <div className="mb-2 flex items-center gap-3 rounded-xl border-2 border-blue-300 bg-blue-50 px-4 py-2.5 shadow-sm">
+              <img 
+                src={attachedPreview} 
+                alt="Prescription preview" 
+                className="h-14 w-14 rounded-lg object-cover border border-blue-200 shadow-sm"
+              />
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-bold text-blue-900 truncate">📋 {attachedImage?.name}</p>
+                <p className="text-xs text-blue-600">{(attachedImage?.size / 1024).toFixed(0)} KB — Click Send to analyze prescription</p>
+              </div>
+              <button
+                onClick={clearAttachedImage}
+                className="flex-shrink-0 p-1.5 rounded-full hover:bg-red-100 text-red-500 hover:text-red-700 transition-colors"
+                title="Remove attachment"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
           <div className="flex gap-3">
             <div className="flex flex-1 items-center gap-2 rounded-xl border-2 border-gray-200 bg-white/90 backdrop-blur px-4 py-3 focus-within:border-brand.green focus-within:shadow-lg focus-within:ring-2 focus-within:ring-brand.green/20 transition-all">
               <button
@@ -1606,12 +1925,39 @@ export default function ChatPage() {
               >
                 <Mic className="h-5 w-5" />
               </button>
+
+              {/* Prescription Image Attach Button */}
+              <button
+                type="button"
+                className={`transition-colors ${attachedImage ? 'text-blue-500' : 'text-gray-500 hover:text-blue-500'}`}
+                onClick={() => attachInputRef.current?.click()}
+                title="Attach prescription image (JPG/PNG/WEBP)"
+                disabled={isPrescriptionProcessing}
+              >
+                <Paperclip className="h-5 w-5" />
+              </button>
+              <input
+                ref={attachInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/jpg"
+                onChange={handleAttachImage}
+                className="hidden"
+              />
+
               <input
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                placeholder={isListening ? '👂 Listening... speak now' : isVoiceMode ? '🎤 Voice Mode ON — speak your command' : '💬 Type or speak to order medicines...'}
+                placeholder={
+                  attachedImage
+                    ? '📋 Prescription attached — click Send to analyze'
+                    : isListening
+                      ? '👂 Listening... speak now'
+                      : isVoiceMode
+                        ? '🎤 Voice Mode ON — speak your command'
+                        : '💬 Type, speak, or 📎 attach a prescription image...'
+                }
                 className="flex-1 border-none bg-transparent px-2 py-1 outline-none placeholder-gray-400"
               />
             </div>
@@ -1634,16 +1980,16 @@ export default function ChatPage() {
               className="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-gray-900 shadow-lg hover:shadow-xl transition-all transform hover:scale-105"
               icon={Upload}
               onClick={() => setIsUploadModalOpen(true)}
-              title="Upload prescription"
+              title="Upload prescription (modal)"
             />
             <Button
               size="lg"
               className="bg-gradient-to-r from-brand.green to-brand.greenDark hover:from-brand.greenDark hover:to-brand.green text-gray-900 font-bold shadow-lg hover:shadow-xl transition-all transform hover:scale-105"
               icon={Send}
-              onClick={handleSend}
-              disabled={!input.trim() || isLoading}
+              onClick={() => handleSend()}
+              disabled={(!input.trim() && !attachedImage) || isLoading || isPrescriptionProcessing}
             >
-              Send
+              {attachedImage ? '📋 Analyze' : 'Send'}
             </Button>
           </div>
         </div>

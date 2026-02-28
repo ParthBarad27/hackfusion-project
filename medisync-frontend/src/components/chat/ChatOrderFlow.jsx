@@ -776,7 +776,9 @@ export function useOrderFlow() {
 
   return {
     step,
+    setStep,
     cartItems,
+    setCartItems,
     selectedMedicine,
     featuredMeds,
     searchResults,

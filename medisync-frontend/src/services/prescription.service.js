@@ -14,4 +14,9 @@ export const prescriptionService = {
 
   getById: (id) =>
     api.get(`/prescriptions/${id}`).then((res) => res.data),
+
+  // Chat-based prescription OCR: send base64 image → get medicines + inventory + dosage
+  chatOcr: (base64Image, mimeType = 'image/jpeg') =>
+    api.post('/prescriptions/chat-ocr', { image: base64Image, mimeType })
+      .then((res) => res.data?.data || res.data),
 };
