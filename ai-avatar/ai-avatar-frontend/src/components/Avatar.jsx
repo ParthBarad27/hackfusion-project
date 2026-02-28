@@ -203,7 +203,24 @@ export function Avatar(props) {
     setLipsync(message.lipsync);
 
     if (!message.audio) {
-      onMessagePlayed();
+      // No backend-generated audio — use browser speechSynthesis as fallback
+      if (message.text && window.speechSynthesis) {
+        window.speechSynthesis.cancel(); // stop any previous utterance
+        const utterance = new SpeechSynthesisUtterance(message.text);
+        utterance.rate = 0.95;
+        utterance.pitch = 1.1;
+        // Pick a natural English voice if available
+        const voices = window.speechSynthesis.getVoices();
+        const preferred = voices.find(
+          (v) => v.lang.startsWith('en') && (v.name.includes('Female') || v.name.includes('Zira') || v.name.includes('Samantha') || v.name.includes('Google'))
+        ) || voices.find((v) => v.lang.startsWith('en')) || voices[0];
+        if (preferred) utterance.voice = preferred;
+        utterance.onend = () => onMessagePlayed();
+        utterance.onerror = () => onMessagePlayed();
+        window.speechSynthesis.speak(utterance);
+      } else {
+        onMessagePlayed();
+      }
       return;
     }
 
@@ -305,6 +322,7 @@ export function Avatar(props) {
       audio.currentTime = 0;
       setAudio(null);
     }
+    window.speechSynthesis?.cancel();
     setLipsync(null);
     setAnimation('Idle');
   }, [stopSignal]);

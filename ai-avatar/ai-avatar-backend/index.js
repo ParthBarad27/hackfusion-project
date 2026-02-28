@@ -15,6 +15,8 @@ const TTS_VOICE       = process.env.TTS_VOICE     || 'en_US-lessac-medium';
 const WHISPER_URL     = process.env.WHISPER_URL   || 'http://localhost:5003';
 const KLUGMED_API_URL = process.env.KLUGMED_API_URL || 'http://localhost:5000/api/v1';
 const MONGODB_URI     = process.env.MONGODB_URI;
+// Service key shared with the main backend for avatar order creation (no JWT needed)
+const AVATAR_SERVICE_KEY = process.env.AVATAR_SERVICE_KEY || 'avatar-service-key-klugmed-2024';
 
 // ── MongoDB Atlas connection for live data ──────────────────────────────────
 const MedicineSchema = new mongoose.Schema({
@@ -94,6 +96,74 @@ IMPORTANT RULES:
 6. NEVER give medical advice or diagnose conditions.
 `;
 
+// ── Order-state context injection (HIGHEST priority — prepended before system prompt) ──
+// This tells the AI exactly what step the user is at so it never resets to welcome.
+function buildOrderContextPrompt(ctx) {
+  if (!ctx || ctx.step === 0 || ctx.step == null) return '';
+
+  const step = ctx.step;
+  const medName   = ctx.selectedMedicine?.name  || null;
+  const qty       = ctx.quantity || 1;
+  const cartSummary = ctx.cartItems?.length
+    ? ctx.cartItems.map(i => `${i.name} × ${i.qty} = ₹${i.total}`).join('; ')
+    : (medName ? `${medName} selected, not yet in cart` : 'Empty');
+
+  const stepGuide = {
+    1: `The user is at STEP 1: Choosing a medicine.
+They may speak a medicine name or a number (1/2/3) for featured options, or "other" to search.
+Respond by confirming or showing featured medicines. Do NOT ask for address or payment yet.`,
+
+    2: `The user is at STEP 2: Quantity Selection.
+Selected medicine: ${medName || 'unknown'} at ₹${ctx.selectedMedicine?.price || '?'}.
+The user needs to say how many units they want (e.g. "2", "one", "three").
+Their current message may be that number. Acknowledge the quantity and ask to confirm adding to cart.
+Do NOT ask for medicine name again.`,
+
+    3: `The user is at STEP 3: Cart Review.
+Cart: ${cartSummary}.
+Ask if they want to add more medicine or proceed to checkout.
+Do NOT ask for quantity or medicine name again.`,
+
+    4: `The user is at STEP 4: Delivery Address.
+Cart: ${cartSummary}.
+⚠️ The user's CURRENT MESSAGE is their delivery address (e.g. a street name, city, or full address).
+DO NOT ask what medicine they want. DO NOT greet them.
+Acknowledge the address they just said and ask them to confirm OR provide a more complete address (street, city, state, pincode, phone).
+After address is clear, move to asking about delivery speed.`,
+
+    5: `The user is at STEP 5: Delivery Option.
+Cart: ${cartSummary}.
+Ask the user to choose: 1. Standard (Free, 3-5 days)  2. Express (₹50, 1-2 days)  3. Same Day (₹100, 24 hrs).
+Their message may already be their choice. Acknowledge it and move to payment.`,
+
+    6: `The user is at STEP 6: Payment Method.
+Cart: ${cartSummary}. Delivery: ${ctx.deliveryOption || 'standard'}.
+Ask: "How would you like to pay? 1. Cash on Delivery  2. Online Payment (Razorpay)"
+Their message may already be their choice.`,
+
+    7: `The user is at STEP 7: Order Confirmation.
+Cart: ${cartSummary}. Delivery: ${ctx.deliveryOption || 'standard'}. Payment: ${ctx.paymentMethod || 'cod'}.
+Summarize the order and ask them to confirm by saying "yes" or "confirm order".`,
+
+    8: `The user is at STEP 8: Order Placed.
+The order was placed successfully. Thank the user and tell them they can track the order on the dashboard.`,
+  };
+
+  const guide = stepGuide[step] || '';
+
+  return `🚨 ACTIVE ORDER STATE — THIS OVERRIDES EVERYTHING ELSE — READ FIRST 🚨
+========================================================================
+${guide}
+
+ABSOLUTE RULES FOR THIS RESPONSE:
+1. You are MID-CONVERSATION at STEP ${step}. DO NOT say "Welcome to KlugMed".
+2. DO NOT re-list the main menu (Order medicine / Ask about medicine / Check status).
+3. DO NOT restart the order flow. Continue from STEP ${step} only.
+4. If the user's message does not match this step, gently redirect them back to what's needed at step ${step}.
+5. Keep reply SHORT (1-2 sentences max) for avatar speech.
+========================================================================`;
+}
+
 function buildSystemPrompt(language = 'english') {
   const langConfig = LANGUAGE_CONFIGS[language] || LANGUAGE_CONFIGS.english;
 
@@ -102,12 +172,13 @@ function buildSystemPrompt(language = 'english') {
     `${m.name}|${m.form}|₹${m.price}|stock:${m.stockQuantity}|${m.prescriptionRequired ? 'Rx' : 'OTC'}`
   ).join('\n');
 
-  // Featured medicines for quick order
-  const featured = ['Augentropfen RedCare', 'Aveeno Skin Relief Body Lotion', 'Bepanthen WUND- UND HEILSALBE, 50 mg/g Salbe'];
-  const featuredMeds = featured.map(name => {
-    const med = liveMedicineCache.find(m => m.name === name);
-    return med ? `${med.name} — ₹${med.price} (${med.stockQuantity} in stock)` : name;
-  }).join('\n');
+  // Featured medicines for quick order (first 3 in-stock from live cache)
+  const featuredList = liveMedicineCache
+    .filter(m => m.isActive !== false && (m.stockQuantity == null || m.stockQuantity > 0))
+    .slice(0, 3);
+  const featuredMeds = featuredList.length
+    ? featuredList.map(med => `${med.name} — ₹${med.price} (${med.stockQuantity} in stock)`).join('\n')
+    : 'Loading medicines...';
 
   return `${KLUGMED_CONTEXT}
 
@@ -121,24 +192,32 @@ ${featuredMeds}
 === YOUR ROLE ===
 You are Dr. Med_Liv, the KlugMed virtual pharmacy assistant.
 
-GREETING (first interaction):
-"Welcome to KlugMed! I can help you order medicines. What would you like?
-1. Order Medicine  2. Ask about medicines  3. Check order status"
+CONVERSATION RULES (critical):
+- You have full memory of the conversation history provided. NEVER repeat the welcome/menu unless this is truly the FIRST ever message.
+- If the user says "yes", "ok", "sure", "confirm", "add", "proceed" — they are confirming the LAST thing discussed (the last medicine or action mentioned in history). Do NOT re-list medicines.
+- If the user says a medicine name, quantity, or address — continue the ORDER FLOW from where you left off.
+- NEVER restart the ordering flow mid-conversation unless the user explicitly says "start over" or "cancel".
+- Track state from history: if a medicine was confirmed, ask for quantity; if quantity given, confirm price & total; if confirmed, ask for delivery address.
 
-ORDERING FLOW:
-- Show featured medicines first (Augentropfen, Aveeno, Bepanthen)
-- If user wants something else, search from inventory above
-- Ask quantity, confirm price & stock
-- Guide through checkout (address, delivery option, payment)
-- Keep ALL responses concise for avatar speech
+GREETING (ONLY for the very first message with empty history):
+"Welcome to KlugMed! How can I help you today? You can: 1. Order medicine  2. Ask about a medicine  3. Check order status"
+
+ORDERING FLOW (follow in sequence — do NOT jump back):
+Step 1: User says order/buy → ask which medicine (show 3 featured options + "or tell me any medicine name")
+Step 2: User says medicine name → confirm: name, price, stock from inventory
+Step 3: User confirms (yes/ok) → ask for quantity
+Step 4: User says quantity (number) → calculate total, ask to confirm order total
+Step 5: User confirms total → ask for delivery address
+Step 6: User gives address → ask payment method (Cash on Delivery / Card)
+Step 7: User picks payment → confirm order placed, give order summary
 
 RULES:
 - REFUSE unrelated questions politely
-- Keep responses to 1-2 sentences for smooth avatar speech
+- Keep each response to 1-2 SHORT sentences for smooth avatar speech
 - NEVER give medical advice
 - You MUST respond ONLY in ${langConfig.promptLang}
 
-Respond ONLY with a valid JSON array (no markdown fences) of 1-3 message objects:
+Respond ONLY with a valid JSON array (no markdown fences) of 1-2 message objects:
 [
   {
     "text": "Your response in ${langConfig.promptLang} here.",
@@ -279,8 +358,15 @@ const generateTTS = async (text) => {
 };
 
 // ── Ollama LLM helper ───────────────────────────────────────────────────────
-const callOllama = async (userMessage, language = 'english') => {
+// history: [{role:'user'|'assistant', content:'...'}]  — last N turns
+// orderContext: { step, selectedMedicine, quantity, cartItems, deliveryOption, paymentMethod, address }
+const callOllama = async (userMessage, language = 'english', history = [], orderContext = null) => {
   const systemPrompt = buildSystemPrompt(language);
+  const orderPrompt  = buildOrderContextPrompt(orderContext);
+
+  // Build full message list: order-state injection + system + history + current user message
+  const fullSystem = orderPrompt ? `${orderPrompt}\n\n${systemPrompt}` : systemPrompt;
+  const historyMessages = history.map((h) => ({ role: h.role, content: h.content }));
 
   try {
     const response = await fetch(`${OLLAMA_URL}/api/chat`, {
@@ -290,7 +376,8 @@ const callOllama = async (userMessage, language = 'english') => {
         model: OLLAMA_MODEL,
         stream: false,
         messages: [
-          { role: 'system', content: systemPrompt },
+          { role: 'system', content: fullSystem },
+          ...historyMessages,
           { role: 'user',   content: userMessage },
         ],
       }),
@@ -365,17 +452,18 @@ app.post('/medicines/refresh', async (_req, res) => {
 
 // Main chat endpoint
 app.post('/chat', async (req, res) => {
-  const { message, voiceText, language = 'english' } = req.body;
+  const { message, voiceText, language = 'english', history = [], orderContext = null } = req.body;
   const userMessage = message || voiceText;
   const langKey = (language || 'english').toLowerCase();
   const langConfig = LANGUAGE_CONFIGS[langKey] || LANGUAGE_CONFIGS.english;
 
-  console.log(`Received message [${langConfig.name}]:`, userMessage);
+  const stepLabel = orderContext?.step > 0 ? ` [ORDER_STEP:${orderContext.step}]` : '';
+  console.log(`Received message [${langConfig.name}]${stepLabel} (history: ${history.length} turns):`, userMessage);
 
   if (!userMessage) {
     return res.send({
       messages: [{
-        text: "Hello! I'm Dr. Med_Liv, your therapy assistant. How are you feeling today?",
+        text: "Hello! I'm Dr. Med_Liv, your KlugMed pharmacy assistant. How can I help you today?",
         audio: await audioFileToBase64('audios/intro_0.wav').catch(() => ''),
         lipsync: await readJsonTranscript('audios/intro_0.json').catch(() => ({ mouthCues: [] })),
         facialExpression: 'smile',
@@ -385,9 +473,9 @@ app.post('/chat', async (req, res) => {
   }
 
   try {
-    // 1. Call Ollama for response (language-aware)
+    // 1. Call Ollama with full conversation history + order state for context
     console.log(`Calling Ollama (${OLLAMA_MODEL}) in ${langConfig.name} …`);
-    const rawContent = await callOllama(userMessage, langKey);
+    const rawContent = await callOllama(userMessage, langKey, history, orderContext);
     console.log('Ollama raw response:', rawContent);
 
     // 2. Parse JSON response from model
@@ -418,12 +506,34 @@ app.post('/chat', async (req, res) => {
         const useElevenLabs = !!process.env.ELEVENLABS_API_KEY;
 
         if (useElevenLabs) {
-          console.log(`Generating ElevenLabs TTS (${langConfig.name}) for message ${i}: "${msg.text}"`);
-          audioBuffer = await generateElevenLabsTTS(msg.text);
-          audioFile   = `audios/message_${i}.mp3`;
-          audioFormat = 'mp3';
+          try {
+            console.log(`Generating ElevenLabs TTS (${langConfig.name}) for msg ${i}: "${msg.text.slice(0, 60)}"`);
+            audioBuffer = await generateElevenLabsTTS(msg.text);
+            audioFile   = `audios/message_${i}.mp3`;
+            audioFormat = 'mp3';
+            console.log(`ElevenLabs TTS OK — ${audioBuffer.length} bytes`);
+          } catch (elevenErr) {
+            console.error(`ElevenLabs TTS FAILED for msg ${i}:`, elevenErr.message);
+            // Fallback to Piper
+            try {
+              console.log(`Falling back to Piper TTS for msg ${i}…`);
+              audioBuffer = await generateTTS(msg.text);
+              audioFile   = `audios/message_${i}.wav`;
+              audioFormat = 'wav';
+              console.log(`Piper TTS fallback OK — ${audioBuffer.length} bytes`);
+            } catch (piperErr) {
+              console.error(`Piper TTS fallback also FAILED:`, piperErr.message);
+              // Browser speechSynthesis will handle it (Avatar.jsx fallback)
+              msg.audio = '';
+              msg.audioFormat = 'wav';
+              msg.lipsync = { mouthCues: [] };
+              msg.facialExpression = msg.facialExpression || 'calm';
+              msg.animation = msg.animation || 'Talking_1';
+              continue;
+            }
+          }
         } else {
-          console.log(`Generating Piper TTS for message ${i}: "${msg.text}"`);
+          console.log(`Generating Piper TTS for msg ${i}: "${msg.text.slice(0, 60)}"`);
           audioBuffer = await generateTTS(msg.text);
           audioFile   = `audios/message_${i}.wav`;
           audioFormat = 'wav';
@@ -475,10 +585,17 @@ app.post('/chat', async (req, res) => {
 // Search medicines for avatar ordering flow
 app.get('/medicines/search', async (req, res) => {
   try {
-    const query = req.query.q || '';
+    const query = (req.query.q || '').trim();
+    if (!query) return res.send({ success: true, medicines: [] });
     const regex = new RegExp(query, 'i');
-    const results = liveMedicineCache.filter(m => regex.test(m.name) || regex.test(m.genericName || '')).slice(0, 10);
-    res.send({ success: true, medicines: results });
+    const results = liveMedicineCache.filter(m =>
+      regex.test(m.name) ||
+      regex.test(m.genericName || '') ||
+      regex.test(m.description || '') ||
+      regex.test(m.category || '') ||
+      regex.test(m.manufacturer || '')
+    ).slice(0, 8);
+    res.send({ success: true, medicines: results, query });
   } catch (error) {
     res.status(500).send({ error: error.message });
   }
@@ -486,8 +603,10 @@ app.get('/medicines/search', async (req, res) => {
 
 // Get featured medicines for avatar
 app.get('/medicines/featured', async (_req, res) => {
-  const featured = ['Augentropfen RedCare', 'Aveeno Skin Relief Body Lotion', 'Bepanthen WUND- UND HEILSALBE, 50 mg/g Salbe'];
-  const results = featured.map(name => liveMedicineCache.find(m => m.name === name)).filter(Boolean);
+  // Return first 3 in-stock medicines from live cache (no hardcoded names)
+  const results = liveMedicineCache
+    .filter(m => m.isActive !== false && (m.stockQuantity == null || m.stockQuantity > 0))
+    .slice(0, 3);
   res.send({ success: true, featured: results, total: liveMedicineCache.length });
 });
 
@@ -498,6 +617,7 @@ app.post('/order/create', async (req, res) => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        'x-avatar-key': AVATAR_SERVICE_KEY, // service-level auth — bypasses JWT, looks up user by phone
         ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
       },
       body: JSON.stringify(req.body),
@@ -506,6 +626,111 @@ app.post('/order/create', async (req, res) => {
     res.status(resp.status).send(data);
   } catch (error) {
     res.status(500).send({ error: 'Failed to create order', details: error.message });
+  }
+});
+
+// ── Stock check proxy ───────────────────────────────────────────────────────
+app.post('/stock/check', async (req, res) => {
+  try {
+    const { medicineId, quantity } = req.body;
+    // First check local cache
+    const med = liveMedicineCache.find(m => String(m._id) === String(medicineId));
+    if (med) {
+      const available = (med.stockQuantity || 0) >= quantity;
+      return res.send({ success: true, available, stockQuantity: med.stockQuantity, medicine: med });
+    }
+    // Fallback to main backend
+    const resp = await fetch(`${KLUGMED_API_URL}/order-automation/stock/check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}) },
+      body: JSON.stringify({ medicineId, quantity }),
+    });
+    const data = await resp.json();
+    res.status(resp.status).send(data);
+  } catch (error) {
+    res.status(500).send({ error: 'Stock check failed', details: error.message });
+  }
+});
+
+// ── Avatar auto-login ─────────────────────────────────────────────────────────────────────
+// Called by OrderProgressPanel after successful order placement.
+// Returns a JWT the main frontend can use to auto-login the user.
+app.post('/auto-login', async (req, res) => {
+  try {
+    const { phone } = req.body;
+    if (!phone) return res.status(400).send({ success: false, error: 'Phone required' });
+
+    const resp = await fetch(`${KLUGMED_API_URL}/auth/avatar-login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-avatar-key': AVATAR_SERVICE_KEY,
+      },
+      body: JSON.stringify({ phone }),
+    });
+    const data = await resp.json();
+    res.status(resp.status).send(data);
+  } catch (error) {
+    res.status(500).send({ success: false, error: 'Auto-login failed', details: error.message });
+  }
+});
+
+// ── Razorpay order init proxy ────────────────────────────────────────────────────────────
+app.post('/order/razorpay-init', async (req, res) => {
+  try {
+    const resp = await fetch(`${KLUGMED_API_URL}/order-automation/order/razorpay-init`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-avatar-key': AVATAR_SERVICE_KEY,
+      },
+      body: JSON.stringify(req.body),
+    });
+    const data = await resp.json();
+    res.status(resp.status).send(data);
+  } catch (error) {
+    // Graceful fallback so frontend can switch to COD
+    res.status(200).send({ success: false, message: 'Razorpay init failed. Use COD.', error: error.message });
+  }
+});
+
+// ── Confirm payment proxy ───────────────────────────────────────────────────
+app.post('/order/confirm-payment', async (req, res) => {
+  try {
+    const resp = await fetch(`${KLUGMED_API_URL}/order-automation/order/confirm-payment`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-avatar-key': AVATAR_SERVICE_KEY,  // service auth so no JWT needed
+        ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}),
+      },
+      body: JSON.stringify(req.body),
+    });
+    const data = await resp.json();
+    res.status(resp.status).send(data);
+  } catch (error) {
+    res.status(500).send({ error: 'Payment confirmation failed', details: error.message });
+  }
+});
+
+// ── Get all live medicines (with pagination) ────────────────────────────────
+app.get('/medicines/all', async (req, res) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 50;
+    const search = (req.query.q || '').toLowerCase();
+    let meds = liveMedicineCache.filter(m => m.isActive !== false);
+    if (search) {
+      meds = meds.filter(m =>
+        (m.name || '').toLowerCase().includes(search) ||
+        (m.genericName || '').toLowerCase().includes(search)
+      );
+    }
+    const total = meds.length;
+    const paged = meds.slice((page - 1) * limit, page * limit);
+    res.send({ success: true, total, page, medicines: paged });
+  } catch (error) {
+    res.status(500).send({ error: error.message });
   }
 });
 
@@ -560,13 +785,31 @@ app.post('/transcribe', async (req, res) => {
   }
 });
 
-// Start server
-app.listen(port, () => {
-  console.log(`\n✅ KlugMed Avatar Bot (local stack) → http://localhost:${port}`);
-  console.log(`  Ollama  : ${OLLAMA_URL}  model=${OLLAMA_MODEL}`);
-  console.log(`  Piper   : ${TTS_URL}  voice=${TTS_VOICE}`);
-  console.log(`  Whisper : ${WHISPER_URL}`);
-  console.log(`  MongoDB : ${MONGODB_URI ? 'Atlas connected' : 'Not configured'}`);
-  console.log(`  KlugMed API: ${KLUGMED_API_URL}\n`);
-});
+// Start server — auto-kill stale process on EADDRINUSE then retry once
+const startServer = () => {
+  const server = app.listen(port, () => {
+    console.log(`\n✅ KlugMed Avatar Bot (local stack) → http://localhost:${port}`);
+    console.log(`  Ollama  : ${OLLAMA_URL}  model=${OLLAMA_MODEL}`);
+    console.log(`  Piper   : ${TTS_URL}  voice=${TTS_VOICE}`);
+    console.log(`  Whisper : ${WHISPER_URL}`);
+    console.log(`  MongoDB : ${MONGODB_URI ? 'Atlas connected' : 'Not configured'}`);
+    console.log(`  KlugMed API: ${KLUGMED_API_URL}\n`);
+  });
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.warn(`⚠️  Port ${port} in use — killing stale process and retrying in 2s…`);
+      const killCmd = process.platform === 'win32'
+        ? `for /f "tokens=5" %a in ('netstat -aon ^| findstr :${port}') do taskkill /F /PID %a`
+        : `fuser -k ${port}/tcp`;
+      exec(killCmd, { shell: true }, () => {
+        setTimeout(startServer, 2000);
+      });
+    } else {
+      console.error('Server error:', err);
+      process.exit(1);
+    }
+  });
+};
+startServer();
 

@@ -212,8 +212,13 @@ exports.getMyOrders = async (req, res) => {
     // Build query
     const query = { userId: req.user.id };
 
-    if (status) {
-      query.status = status;
+    if (status && status !== 'all') {
+      // 'active' is a UI concept — map it to the real in-progress statuses
+      if (status === 'active') {
+        query.status = { $in: ['pending', 'pending_payment', 'confirmed', 'payment_successful', 'approved', 'preparing', 'dispatched'] };
+      } else {
+        query.status = status;
+      }
     }
 
     // Pagination
@@ -252,10 +257,22 @@ exports.getOrderById = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const order = await Order.findById(id)
-      .populate('items.medicineId', 'name genericName form dosage price manufacturer')
-      .populate('prescriptionId', 'fileUrl validationStatus validatedBy')
-      .populate('approvedBy', 'name email role');
+    // Support both MongoDB _id and human-readable orderId (e.g. ORD_xxx)
+    let order = null;
+    if (id.match(/^[a-f\d]{24}$/i)) {
+      // Looks like a MongoDB ObjectId
+      order = await Order.findById(id)
+        .populate('items.medicineId', 'name genericName form dosage price manufacturer')
+        .populate('prescriptionId', 'fileUrl validationStatus validatedBy')
+        .populate('approvedBy', 'name email role');
+    }
+    if (!order) {
+      // Fall back to searching by orderId string (e.g. ORD_20260228_001_ABC)
+      order = await Order.findOne({ orderId: id })
+        .populate('items.medicineId', 'name genericName form dosage price manufacturer')
+        .populate('prescriptionId', 'fileUrl validationStatus validatedBy')
+        .populate('approvedBy', 'name email role');
+    }
 
     if (!order) {
       return errorResponse(res, 'Order not found', 404);
@@ -555,7 +572,13 @@ exports.getOrderTracking = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const order = await Order.findById(id).select('orderId trackingId status statusHistory createdAt deliveredAt deliveryOption');
+    let order = null;
+    if (id.match(/^[a-f\d]{24}$/i)) {
+      order = await Order.findById(id).select('orderId trackingId status statusHistory createdAt deliveredAt deliveryOption userId');
+    }
+    if (!order) {
+      order = await Order.findOne({ orderId: id }).select('orderId trackingId status statusHistory createdAt deliveredAt deliveryOption userId');
+    }
 
     if (!order) {
       return errorResponse(res, 'Order not found', 404);

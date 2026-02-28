@@ -97,5 +97,8 @@ export const chatService = {
 
   getSession: (sessionId) =>
     api.get(`/chat/session/${sessionId}`).then((res) => normalizeChatPayload(res.data)),
+
+  endSession: (sessionId) =>
+    api.post(`/chat/session/${sessionId}/end`).then((res) => normalizeChatPayload(res.data)),
 };
 

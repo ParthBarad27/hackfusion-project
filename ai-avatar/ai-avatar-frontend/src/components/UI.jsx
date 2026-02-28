@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
 import { useChat, LANGUAGE_OPTIONS } from '../hooks/useChat';
-import SpeechRecognition, { useSpeechRecognition } from 'react-speech-recognition';
+import { OrderProgressPanel } from './OrderProgressPanel';
 
 export const UI = ({ hidden, ...props }) => {
   const input = useRef();
@@ -16,51 +16,198 @@ export const UI = ({ hidden, ...props }) => {
     setSelectedLanguage,
     stopAvatar,
   } = useChat();
-  const { transcript, listening, resetTranscript, browserSupportsSpeechRecognition } = useSpeechRecognition();
+
   const [voiceNotification, setVoiceNotification] = useState(false);
   const [showLanguageMenu, setShowLanguageMenu] = useState(false);
+  const [isVoiceMode, setIsVoiceMode] = useState(false);
+  const [transcript, setTranscript] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  // "busy" = avatar is speaking OR backend is loading  
+  const [isBusy, setIsBusy] = useState(false);
+
+  // Refs for stable closure access inside recognition handlers
+  const recognitionRef = useRef(null);
+  const isBusyRef = useRef(false);           // mirrors isBusy state
+  const isVoiceModeRef = useRef(false);
+  const loadingRef = useRef(false);
+  const messageRef = useRef(null);
+  const micRestartTimer = useRef(null);      // so we can cancel pending restarts
+  // Stores latest order state from panel — included in every AI request
+  const orderStateRef = useRef(null);
+
   const currentLang = LANGUAGE_OPTIONS.find((l) => l.key === selectedLanguage) || LANGUAGE_OPTIONS[0];
   const languageMenuOptions = LANGUAGE_OPTIONS.filter((lang) =>
     ['english', 'hindi', 'marathi'].includes(lang.key)
   );
   const speechLocale = currentLang.speechLocale;
 
-  const sendMessage = () => {
-    let text = '';
-    
-    // Prefer voice transcript over typed text
-    if (transcript.trim()) {
-      text = transcript.trim();
-    } else if (input.current.value.trim()) {
-      text = input.current.value.trim();
+  // ── Keep refs in sync ─────────────────────────────────────────────────────
+  useEffect(() => { isVoiceModeRef.current = isVoiceMode; }, [isVoiceMode]);
+  useEffect(() => { loadingRef.current = loading; }, [loading]);
+  useEffect(() => { messageRef.current = message; }, [message]);
+
+  // ── Single source of truth: busy = loading OR speaking ───────────────────
+  useEffect(() => {
+    const busy = loading || !!message;
+    setIsBusy(busy);
+    isBusyRef.current = busy;
+
+    if (busy) {
+      // Avatar is busy — immediately kill mic & cancel any pending restart
+      clearTimeout(micRestartTimer.current);
+      setVoiceNotification(false);
+      try { recognitionRef.current?.abort(); } catch (_) {}
+    } else {
+      // Avatar went idle — schedule mic restart (only in voice mode)
+      clearTimeout(micRestartTimer.current);
+      if (isVoiceModeRef.current) {
+        micRestartTimer.current = setTimeout(() => {
+          // Double-check still idle before actually starting
+          if (isVoiceModeRef.current && !isBusyRef.current) {
+            try { recognitionRef.current?.start(); } catch (_) {}
+          }
+        }, 900); // 900ms = enough for audio buffer to drain + lipsync to finish
+      }
     }
-    
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, message]);
+
+  // ── Setup raw Web Speech API — rebuilt whenever language changes ──────────
+  useEffect(() => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return;
+
+    // `active` guards the closure: invalidated on cleanup when locale changes.
+    // We do NOT set active=false inside onresult — doing so permanently breaks
+    // the reused recognition instance for all future voice captures.
+    let active = true;
+
+    // Per-utterance guard: resets on every onstart so double-sends are blocked
+    // without poisoning the recognition instance for the next session.
+    let hasSent = false;
+
+    const recognition = new SR();
+    recognition.continuous = false;     // single-utterance; we restart manually
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.lang = speechLocale;
+
+    recognition.onstart = () => {
+      if (!active) return;
+      hasSent = false;          // ← reset guard for a fresh utterance
+      setIsListening(true);
+      setVoiceNotification(true);
+    };
+
+    recognition.onend = () => {
+      if (!active) return;
+      setIsListening(false);
+      // Only auto-restart if voice mode ON and avatar is completely idle
+      if (isVoiceModeRef.current && !isBusyRef.current) {
+        clearTimeout(micRestartTimer.current);
+        micRestartTimer.current = setTimeout(() => {
+          if (active && isVoiceModeRef.current && !isBusyRef.current) {
+            try { recognitionRef.current?.start(); } catch (_) {}
+          }
+        }, 350);
+      } else if (!isVoiceModeRef.current) {
+        setVoiceNotification(false);
+      }
+    };
+
+    recognition.onerror = (e) => {
+      if (!active) return;
+      setIsListening(false);
+      if (e.error === 'not-allowed') {
+        alert('Microphone permission denied. Please allow microphone access.');
+        setVoiceNotification(false);
+        return;
+      }
+      // Silently retry on no-speech / aborted / network
+      if (isVoiceModeRef.current && !isBusyRef.current) {
+        clearTimeout(micRestartTimer.current);
+        micRestartTimer.current = setTimeout(() => {
+          if (active && isVoiceModeRef.current && !isBusyRef.current) {
+            try { recognitionRef.current?.start(); } catch (_) {}
+          }
+        }, 500);
+      }
+    };
+
+    recognition.onresult = (event) => {
+      if (!active) return;   // discard results from stale (old-locale) instance
+      const results = Array.from(event.results);
+      const text = results.map((r) => r[0]?.transcript || '').join(' ').trim();
+      setTranscript(text);
+
+      // Act only on the final result
+      if (event.results[event.results.length - 1].isFinal) {
+        if (text && !isBusyRef.current && !hasSent) {
+          hasSent = true;   // per-utterance guard — resets on next onstart
+          console.log('🎙️ Voice input:', text);
+          // Abort mic immediately — avatar is about to get busy
+          try { recognition.abort(); } catch (_) {}
+          chat(text, orderStateRef.current);
+          setTranscript('');
+        }
+      }
+    };
+
+    recognitionRef.current = recognition;
+    return () => {
+      active = false;         // invalidate all handlers of this (old) instance
+      clearTimeout(micRestartTimer.current);
+      try { recognition.abort(); } catch (_) {}  // abort to skip pending onresult
+      recognitionRef.current = null;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speechLocale]);
+
+  const sendMessage = () => {
+    const text = transcript.trim() || (input.current?.value?.trim() || '');
     if (!loading && !message && text) {
       console.log('📤 Sending to avatar:', text);
-      chat(text);
-      input.current.value = '';
-      resetTranscript();
+      if (input.current) input.current.value = '';
+      setTranscript('');
+      chat(text, orderStateRef.current);
     }
   };
 
-  // Auto-send message when speech recognition ends
-  useEffect(() => {
-    if (!listening && transcript.trim() && !loading && !message) {
-      const timer = setTimeout(() => {
-        console.log('🎙️ Voice ended, auto-sending:', transcript);
-        sendMessage();
-        setVoiceNotification(false);
-      }, 2000); // Increased to 2 seconds - user can talk longer
-      return () => clearTimeout(timer);
+  // Toggle manual one-shot mic press (only when not in voice mode)
+  const handleToggleMic = () => {
+    const recognition = recognitionRef.current;
+    if (!recognition) { alert('Voice input not supported. Use Chrome.'); return; }
+    if (isListening) {
+      recognition.stop();
+    } else {
+      setTranscript('');
+      try { recognition.start(); } catch (e) { console.error('Mic start error:', e); }
     }
-  }, [listening, transcript, loading, message]);
+  };
 
-  // Show notification when listening starts
-  useEffect(() => {
-    if (listening) {
-      setVoiceNotification(true);
+  // Toggle continuous hands-free voice mode
+  const handleToggleVoiceMode = () => {
+    const recognition = recognitionRef.current;
+    if (!recognition) { alert('Voice input not supported. Use Chrome.'); return; }
+    const newMode = !isVoiceMode;
+    setIsVoiceMode(newMode);
+    isVoiceModeRef.current = newMode;
+    if (newMode) {
+      setTranscript('');
+      clearTimeout(micRestartTimer.current);
+      if (!isBusyRef.current) {
+        micRestartTimer.current = setTimeout(() => {
+          if (!isBusyRef.current) {
+            try { recognition.start(); } catch (_) {}
+          }
+        }, 300);
+      }
+    } else {
+      clearTimeout(micRestartTimer.current);
+      try { recognition.stop(); } catch (_) {}
+      setVoiceNotification(false);
     }
-  }, [listening]);
+  };
 
   if (hidden) {
     return null;
@@ -68,7 +215,19 @@ export const UI = ({ hidden, ...props }) => {
 
   return (
     <>
-      <div className="fixed top-0 left-0 right-0 bottom-0 z-10 flex justify-between p-4 flex-col pointer-events-none">
+      {/* ── Left Order Progress Panel ─────────────────────────────────── */}
+      <div className="fixed top-0 left-0 bottom-0 z-20 pointer-events-none" style={{ width: 340 }}>
+        <OrderProgressPanel
+          transcript={transcript}
+          lastMessage={message}
+          onStateChange={(state) => { orderStateRef.current = state; }}
+        />
+      </div>
+
+      <div
+        className="fixed top-0 right-0 bottom-0 z-10 flex justify-between p-4 flex-col pointer-events-none"
+        style={{ left: 340 }}
+      >
         {/* Error Toast */}
         {error && (
           <div className="fixed top-8 left-1/2 transform -translate-x-1/2 z-50 pointer-events-auto">
@@ -79,11 +238,32 @@ export const UI = ({ hidden, ...props }) => {
           </div>
         )}
 
+        {/* Voice Mode indicator bar — centered on full viewport */}
+        {isVoiceMode && (
+          <div className="fixed top-0 left-0 right-0 z-50 pointer-events-none flex flex-col items-center">
+            <div className={`mt-2 w-fit flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-semibold shadow-lg ${
+              isListening ? 'bg-red-500 animate-pulse text-white'
+              : loading ? 'bg-yellow-500 text-black'
+              : isBusy ? 'bg-blue-500 text-white'
+              : 'bg-green-600 text-white'
+            }`}>
+              <span className="w-2 h-2 rounded-full bg-white animate-pulse inline-block" />
+              {isListening ? '🎤 Listening…' : loading ? '⏳ Thinking…' : isBusy ? '🔊 Speaking…' : '✅ Ready'}
+            </div>
+            {/* Live transcript shown while user is speaking */}
+            {isListening && transcript && (
+              <div className="mt-1.5 max-w-sm px-4 py-2 rounded-xl bg-black bg-opacity-60 backdrop-blur-sm text-white text-sm text-center shadow-lg leading-snug">
+                "{transcript}"
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Voice Notification Popup */}
-        {voiceNotification && (
+        {voiceNotification && !isVoiceMode && (
           <div className="fixed top-8 left-1/2 transform -translate-x-1/2 z-50 pointer-events-none">
             <div className={`${
-              listening 
+              isListening
                 ? 'bg-red-500 animate-pulse' 
                 : 'bg-green-500'
             } text-white px-6 py-3 rounded-full shadow-lg flex items-center gap-3`}>
@@ -93,7 +273,7 @@ export const UI = ({ hidden, ...props }) => {
                   <path d="M19 11a1 1 0 10-2 0 5 5 0 01-10 0 1 1 0 10-2 0 7 7 0 006 6.92V21h-3a1 1 0 100 2h8a1 1 0 100-2h-3v-3.08A7 7 0 0019 11z" />
                 </svg>
                 <span className="font-semibold">
-                  {listening ? '🎤 Recording...' : transcript ? '✅ Sending...' : '⏳ Processing...'}
+                  {isListening ? '🎤 Recording...' : transcript ? '✅ Sending...' : '⏳ Processing...'}
                 </span>
               </div>
             </div>
@@ -221,14 +401,12 @@ export const UI = ({ hidden, ...props }) => {
           {/* Text Input Field */}
           <input
             className="w-full placeholder:text-gray-800 placeholder:italic p-4 rounded-md bg-opacity-50 bg-white backdrop-blur-md border-2 border-transparent focus:border-[#fda625] outline-none transition"
-            placeholder="Type or speak your message..."
+            placeholder={isListening ? (transcript || 'Listening...') : loading ? 'Thinking...' : isBusy ? 'Speaking...' : 'Type or speak your message...'}
             ref={input}
-            disabled={listening}
-            onChange={(e) => {
-              input.current.value = e.target.value;
-            }}
+            disabled={isListening || isBusy}
+            onChange={(e) => { if (input.current) input.current.value = e.target.value; }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !listening) {
+              if (e.key === 'Enter' && !isListening && !isBusy) {
                 sendMessage();
               }
             }}
@@ -236,57 +414,61 @@ export const UI = ({ hidden, ...props }) => {
 
           {/* Send Button */}
           <button
-            disabled={loading || message || listening}
+            disabled={isBusy || isListening}
             onClick={sendMessage}
             className={`bg-[#ffcc7e] hover:bg-[#fda625] text-black p-4 px-10 font-semibold uppercase rounded-md transition ${
-              loading || message || listening ? 'cursor-not-allowed opacity-30' : ''
+              isBusy || isListening ? 'cursor-not-allowed opacity-30' : ''
             }`}
             title="Send message"
           >
             Send
           </button>
 
+          {/* Stop Button */}
           <button
             onClick={() => {
-              SpeechRecognition.stopListening();
-              resetTranscript();
+              clearTimeout(micRestartTimer.current);
+              try { recognitionRef.current?.stop(); } catch (_) {}
               setVoiceNotification(false);
+              setTranscript('');
               stopAvatar();
             }}
-            disabled={!message && !loading && !listening}
+            disabled={!isBusy && !isListening}
             className={`bg-red-500 hover:bg-red-600 text-white p-4 px-6 font-semibold uppercase rounded-md transition ${
-              !message && !loading && !listening ? 'cursor-not-allowed opacity-40' : ''
+              !isBusy && !isListening ? 'cursor-not-allowed opacity-40' : ''
             }`}
             title="Stop avatar speaking"
           >
             Stop
           </button>
 
-          {/* Microphone Button */}
+          {/* Voice Mode Toggle — hands-free continuous loop */}
           <button
-            onClick={() => {
-              if (listening) {
-                SpeechRecognition.stopListening();
-              } else {
-                resetTranscript();
-                SpeechRecognition.startListening({ 
-                  continuous: true,  // Continuous mode - don't interrupt before user finishes
-                  language: speechLocale,
-                  interimResults: true
-                });
-              }
-            }}
-            disabled={loading || message}
-            className={`ml-2 pointer-events-auto p-4 rounded-full transition ${
-              listening 
-                ? 'bg-red-500 hover:bg-red-600' 
+            onClick={handleToggleVoiceMode}
+            className={`pointer-events-auto p-4 rounded-full transition font-semibold text-xs ${
+              isVoiceMode
+                ? 'bg-green-500 hover:bg-green-600 text-white ring-2 ring-green-300 ring-offset-1'
+                : 'bg-[#ffcc7e] hover:bg-[#fda625] text-black'
+            }`}
+            title={isVoiceMode ? 'Voice Mode ON — click to disable' : 'Enable continuous voice mode'}
+          >
+            {isVoiceMode ? '🎙️' : '🔇'}
+          </button>
+
+          {/* Manual Mic Button */}
+          <button
+            onClick={handleToggleMic}
+            disabled={isBusy || isVoiceMode}
+            className={`ml-1 pointer-events-auto p-4 rounded-full transition ${
+              isListening
+                ? 'bg-red-500 hover:bg-red-600'
                 : 'bg-[#ffcc7e] hover:bg-[#fda625]'
-            } ${loading || message ? 'opacity-30 cursor-not-allowed' : ''}`}
-            title={listening ? 'Keep talking... Click to stop when done' : 'Click to record voice'}
+            } ${isBusy || isVoiceMode ? 'opacity-30 cursor-not-allowed' : ''}`}
+            title={isVoiceMode ? 'Manual mic disabled in voice mode' : isListening ? 'Click to stop recording' : 'Click to record voice'}
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              className={`w-6 h-6 ${listening ? 'animate-pulse text-white' : 'text-black'}`}
+              className={`w-6 h-6 ${isListening ? 'animate-pulse text-white' : 'text-black'}`}
               fill="currentColor"
               viewBox="0 0 24 24"
             >

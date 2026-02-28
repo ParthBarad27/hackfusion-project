@@ -7,6 +7,7 @@ const groqService = require('../services/groqService');
 const { synthesizeSpeech } = require('../services/ollamaTTSService');
 const websiteContextService = require('../services/websiteContextService');
 const Order = require('../models/Order');
+const Medicine = require('../models/Medicine');
 const { successResponse, errorResponse } = require('../utils/responseHandler');
 
 // Start new chat session
@@ -397,21 +398,37 @@ const createOrderFromChat = async (req, res) => {
       return errorResponse(res, `Cannot fulfill order: ${fulfillment.reasons.join(', ')}`, 400);
     }
 
-    // Calculate total
+    // Calculate total — resolve medicineId from DB if not already stored
     let totalAmount = 0;
     const orderMedicines = [];
 
     for (const med of medicines) {
-      if (!med.medicineId) {
-        return errorResponse(res, `Medicine "${med.name}" not found in database`, 400);
+      let medicineId = med.medicineId;
+      let price = med.price;
+
+      // If no medicineId stored, look up by name (fuzzy match)
+      if (!medicineId) {
+        const dbMedicine = await Medicine.findOne({
+          name: { $regex: med.name, $options: 'i' }
+        }).select('_id price stock').lean();
+
+        if (!dbMedicine) {
+          return errorResponse(res, `Medicine "${med.name}" not found in database`, 400);
+        }
+
+        if (dbMedicine.stock !== undefined && dbMedicine.stock <= 0) {
+          return errorResponse(res, `Medicine "${med.name}" is out of stock`, 400);
+        }
+
+        medicineId = dbMedicine._id;
+        price = price || dbMedicine.price || 0;
       }
 
-      const price = med.price || 0;
       const quantity = med.quantity || 1;
       const subtotal = price * quantity;
 
       orderMedicines.push({
-        medicine: med.medicineId,
+        medicine: medicineId,
         quantity,
         price,
         subtotal
@@ -475,11 +492,19 @@ const endChat = async (req, res) => {
       orderId: session.context.currentOrder
     };
 
-    const endedSession = await conversationAgent.endConversation(sessionId, outcome);
+    let summary = '';
+    try {
+      const endedSession = await conversationAgent.endConversation(sessionId, outcome);
+      summary = endedSession.summary || '';
+    } catch (endErr) {
+      // If LLM summary generation fails, still mark session completed
+      console.warn('Failed to generate session summary:', endErr.message);
+      await ChatSessionService.completeSession(sessionId, outcome);
+    }
 
     successResponse(res, {
       sessionId,
-      summary: endedSession.summary,
+      summary,
       outcome
     }, 'Chat session ended');
   } catch (error) {
@@ -589,9 +614,10 @@ const sendMessageStream = async (req, res) => {
     }
 
     // groqApproch.md: maxSteps guard — track step count in session context
+    // Using Ollama locally (no cloud RPM/TPM limits), so raise the cap to 100
     const stepCount = (session.context?.streamSteps || 0) + 1;
-    if (stepCount > 5) {
-      sendEvent({ type: 'error', message: 'Too many steps in this conversation. Please start a new session.' });
+    if (stepCount > 100) {
+      sendEvent({ type: 'error', message: 'Conversation limit reached. Please start a new session.' });
       return res.end();
     }
     await ChatSessionService.updateContext(sessionId, { streamSteps: stepCount });

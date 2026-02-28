@@ -100,10 +100,75 @@ const requireRole = (...roles) => {
   };
 };
 
+/**
+ * Middleware for avatar service requests.
+ * Accepts either:
+ *   (a) x-avatar-key header matching AVATAR_SERVICE_KEY  →  looks up user by shippingAddress.phone
+ *       or by orderId/orderDbId (for confirm-payment where no shippingAddress is sent)
+ *   (b) Normal Bearer JWT token (falls back to standard authenticate)
+ */
+const avatarServiceAuth = async (req, res, next) => {
+  const serviceKey = req.header('x-avatar-key');
+  const expectedKey = process.env.AVATAR_SERVICE_KEY;
+
+  if (serviceKey && expectedKey && serviceKey === expectedKey) {
+    try {
+      const User = require('../models/User');
+      const phone = req.body?.shippingAddress?.phone;
+
+      // Path 1: phone present → look up user directly
+      if (phone) {
+        const user = await User.findOne({ phone });
+        if (!user) {
+          return res.status(404).json({
+            success: false,
+            message: `No registered account found for phone ${phone}. Please create an account on MediSync first.`,
+          });
+        }
+        req.user = { id: user._id, role: user.role, email: user.email };
+        return next();
+      }
+
+      // Path 2: no phone (e.g. confirm-payment) → look up via orderId / orderDbId
+      const { orderId, orderDbId } = req.body || {};
+      if (orderId || orderDbId) {
+        const Order = require('../models/Order');
+        let order = null;
+        if (orderDbId && orderDbId.match(/^[a-f\d]{24}$/i)) order = await Order.findById(orderDbId).lean();
+        if (!order && orderId) {
+          if (orderId.match(/^[a-f\d]{24}$/i)) order = await Order.findById(orderId).lean();
+          if (!order) order = await Order.findOne({ orderId }).lean();
+        }
+        if (order) {
+          const user = await User.findById(order.userId).lean();
+          req.user = user
+            ? { id: user._id, role: user.role, email: user.email }
+            : { id: order.userId, role: 'user' };
+          return next();
+        }
+        // Order not found yet — still allow (payment confirmation creates nothing new)
+        req.user = { id: null, role: 'service' };
+        return next();
+      }
+
+      return res.status(400).json({
+        success: false,
+        message: 'Phone number is required in shippingAddress for avatar orders',
+      });
+    } catch (err) {
+      return res.status(500).json({ success: false, message: 'Avatar auth failed', error: err.message });
+    }
+  }
+
+  // Fall back to normal JWT / session auth
+  return authenticate(req, res, next);
+};
+
 module.exports = { 
   authenticate, 
   requireRole,
   protect: authenticate, // Alias for common naming convention
   authorize: requireRole, // Alias for backward compatibility
-  restrictTo: requireRole // Alias for restrictTo pattern
+  restrictTo: requireRole, // Alias for restrictTo pattern
+  avatarServiceAuth,
 };

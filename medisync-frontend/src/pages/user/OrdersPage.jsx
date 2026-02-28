@@ -13,9 +13,13 @@ import { formatDate, formatCurrency } from '../../utils/format';
 import { MedicinesBackground } from '../../components/ui';
 
 const statusBadgeMap = {
+  pending: { bg: 'from-yellow-50 to-yellow-100', badge: 'bg-yellow-100 text-yellow-700 border-yellow-200', label: '⏳ Pending' },
   pending_payment: { bg: 'from-yellow-50 to-yellow-100', badge: 'bg-yellow-100 text-yellow-700 border-yellow-200', label: '⏳ Pending Payment' },
   pending_approval: { bg: 'from-yellow-50 to-yellow-100', badge: 'bg-yellow-100 text-yellow-700 border-yellow-200', label: '⏳ Pending' },
+  confirmed: { bg: 'from-blue-50 to-blue-100', badge: 'bg-blue-100 text-blue-700 border-blue-200', label: '✓ Confirmed' },
+  payment_successful: { bg: 'from-green-50 to-green-100', badge: 'bg-green-100 text-green-700 border-green-200', label: '✓ Paid' },
   approved: { bg: 'from-green-50 to-green-100', badge: 'bg-green-100 text-green-700 border-green-200', label: '✓ Approved' },
+  preparing: { bg: 'from-blue-50 to-blue-100', badge: 'bg-blue-100 text-blue-700 border-blue-200', label: '⚙ Preparing' },
   processing: { bg: 'from-blue-50 to-blue-100', badge: 'bg-blue-100 text-blue-700 border-blue-200', label: '⚙ Processing' },
   dispatched: { bg: 'from-purple-50 to-purple-100', badge: 'bg-purple-100 text-purple-700 border-purple-200', label: '📦 Dispatched' },
   delivered: { bg: 'from-green-50 to-green-100', badge: 'bg-green-100 text-green-700 border-green-200', label: '🎉 Delivered' },

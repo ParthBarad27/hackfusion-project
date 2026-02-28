@@ -46,6 +46,7 @@ import {
   PostOrderActions,
   useOrderFlow,
 } from '../../components/chat/ChatOrderFlow';
+import { orderAutomationService } from '../../services/orderAutomation.service';
 
 const isOrderRelatedMessage = (message) => {
   const lowerMessage = message.toLowerCase();
@@ -363,11 +364,20 @@ export default function ChatPage() {
   const [isUploading, setIsUploading] = useState(false);
   const [showSavePrompt, setShowSavePrompt] = useState(false);
   const [searchInput, setSearchInput] = useState('');
+  const [isVoiceMode, setIsVoiceMode] = useState(false); // continuous voice dialog mode
   const recognitionRef = useRef(null);
 
   // ── Order Flow Hook ──────────────────────────────────────────────────
   const orderFlow = useOrderFlow();
   const handleSendRef = useRef(null); // Ref to always hold latest handleSend
+  const processVoiceRef = useRef(null); // Ref to always hold latest voice processor
+  const isVoiceModeRef = useRef(false); // mirror of isVoiceMode for use in closures
+  const voiceAddressStepRef = useRef(0); // which address field we're collecting
+  const voiceAddressDataRef = useRef({}); // accumulated address data
+  const voiceSearchResultsRef = useRef([]); // live search results (avoids stale closure)
+  const voiceOrderResultRef = useRef(null); // last placed order result
+  const prevOrderStepRef = useRef(null); // track previous step to detect POST_ORDER transition
+  const isSpeakingRef = useRef(false); // true while TTS is playing — prevent mic restart during TTS
   const messagesEndRef = useRef(null);
   const prevMessageCountRef = useRef(0);
   const isLoadedSessionRef = useRef(false); // true when user loads a history session
@@ -457,6 +467,48 @@ export default function ChatPage() {
     }, 100);
   }, [orderFlow.step]);
 
+  // Auto-announce post-order navigation options when payment/order is confirmed
+  useEffect(() => {
+    if (
+      orderFlow.step === orderFlow.STEPS.POST_ORDER &&
+      prevOrderStepRef.current !== orderFlow.STEPS.POST_ORDER &&
+      isVoiceModeRef.current
+    ) {
+      const result = voiceOrderResultRef.current || orderFlow.orderResult;
+      const orderId = result?.orderId || '';
+      const total = result?.total?.toFixed(2) || '';
+      const msg =
+        `Order confirmed! ${orderId ? `Order ID: ${orderId}. ` : ''}` +
+        `${total ? `Total: ₹${total}. ` : ''}` +
+        `What would you like to do? Say: "view orders", "continue shopping", "track order", or "view invoice".`;
+      setMessages(prev => [...prev, {
+        id: Date.now() + Math.random(),
+        role: 'assistant',
+        content: msg,
+        timestamp: new Date(),
+      }]);
+      setTimeout(() => {
+        if (!('speechSynthesis' in window)) return;
+        window.speechSynthesis.cancel();
+        isSpeakingRef.current = true;
+        try { recognitionRef.current?.abort(); } catch (_) {}
+        const clean = msg.replace(/[*_`#~]/g, '').replace(/\n+/g, '. ').trim().slice(0, 300);
+        const utt = new SpeechSynthesisUtterance(clean);
+        utt.rate = 1.05;
+        const afterSpeak = () => {
+          isSpeakingRef.current = false;
+          if (isVoiceModeRef.current) {
+            setTimeout(() => { try { recognitionRef.current?.start(); } catch (_) {} }, 400);
+          }
+        };
+        utt.onend = afterSpeak;
+        utt.onerror = afterSpeak;
+        window.speechSynthesis.speak(utt);
+      }, 900);
+    }
+    prevOrderStepRef.current = orderFlow.step;
+  }, [orderFlow.step]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -471,14 +523,29 @@ export default function ChatPage() {
     recognition.lang = 'en-US';
 
     recognition.onstart = () => setIsListening(true);
-    recognition.onend = () => setIsListening(false);
+    recognition.onend = () => {
+      setIsListening(false);
+      // In voice mode restart mic automatically — but only after TTS finishes
+      if (isVoiceModeRef.current && !isSpeakingRef.current) {
+        setTimeout(() => {
+          if (isVoiceModeRef.current && !isSpeakingRef.current) {
+            try { recognitionRef.current?.start(); } catch (_) {}
+          }
+        }, 450);
+      }
+    };
     recognition.onerror = (e) => {
-      console.error('Speech recognition error:', e.error);
       setIsListening(false);
       if (e.error === 'not-allowed') {
         toast.error('Microphone permission denied. Please allow microphone access.');
-      } else if (e.error === 'no-speech') {
-        toast.error('No speech detected. Please try again.');
+      }
+      // For no-speech / aborted / network errors in voice mode, silently restart
+      if (isVoiceModeRef.current && !isSpeakingRef.current && e.error !== 'not-allowed') {
+        setTimeout(() => {
+          if (isVoiceModeRef.current && !isSpeakingRef.current) {
+            try { recognitionRef.current?.start(); } catch (_) {}
+          }
+        }, 600);
       }
     };
     recognition.onresult = (event) => {
@@ -487,8 +554,13 @@ export default function ChatPage() {
         .join(' ')
         .trim();
 
-      if (transcript && handleSendRef.current) {
-        handleSendRef.current(transcript);
+      if (transcript) {
+        // Route through voice processor which handles order flow + LLM fallback
+        if (processVoiceRef.current) {
+          processVoiceRef.current(transcript);
+        } else if (handleSendRef.current) {
+          handleSendRef.current(transcript);
+        }
       }
     };
 
@@ -524,6 +596,22 @@ export default function ChatPage() {
           ),
         );
         setIsLoading(false);
+        // Auto-speak bot reply and re-start listening when voice mode is ON
+        if (isVoiceModeRef.current && 'speechSynthesis' in window) {
+          const clean = fullText.replace(/[*_`#~]/g, '').replace(/\n+/g, '. ').trim().slice(0, 300);
+          window.speechSynthesis.cancel();
+          isSpeakingRef.current = true;
+          try { recognitionRef.current?.abort(); } catch (_) {}
+          const utt = new SpeechSynthesisUtterance(clean);
+          utt.rate = 1.05;
+          const afterTts = () => {
+            isSpeakingRef.current = false;
+            setTimeout(() => { if (!isSpeakingRef.current) { try { recognitionRef.current?.start(); } catch (_) {} } }, 400);
+          };
+          utt.onend = afterTts;
+          utt.onerror = afterTts;
+          window.speechSynthesis.speak(utt);
+        }
       },
       onError: (errMsg) => {
         setMessages((prev) => prev.filter((m) => m.id !== streamId));
@@ -585,10 +673,355 @@ export default function ChatPage() {
 
   // Always keep handleSendRef pointing to latest handleSend
   handleSendRef.current = handleSend;
+  // Always keep isVoiceModeRef in sync
+  isVoiceModeRef.current = isVoiceMode;
+
+  // ── Text-to-Speech helper ────────────────────────────────────────────
+  const speakText = (text, onEnd) => {
+    if (!('speechSynthesis' in window)) { if (onEnd) onEnd(); return; }
+    window.speechSynthesis.cancel();
+    // Stop mic while TTS is speaking so it doesn't pick up bot voice
+    isSpeakingRef.current = true;
+    try { recognitionRef.current?.abort(); } catch (_) {}
+    const clean = text.replace(/[*_`#~]/g, '').replace(/\n+/g, '. ').trim().slice(0, 300);
+    const utt = new SpeechSynthesisUtterance(clean);
+    utt.rate = 1.05;
+    utt.onend = () => {
+      isSpeakingRef.current = false;
+      if (onEnd) onEnd();
+    };
+    utt.onerror = () => {
+      isSpeakingRef.current = false;
+      if (onEnd) onEnd();
+    };
+    window.speechSynthesis.speak(utt);
+  };
+
+  const autoListen = () => {
+    if (!isVoiceModeRef.current) return;
+    setTimeout(() => {
+      if (!isSpeakingRef.current) {
+        try { recognitionRef.current?.start(); } catch (_) {}
+      }
+    }, 400);
+  };
+
+  // ── Voice-driven order flow processor ───────────────────────────────
+  const processVoiceForOrderFlow = async (transcript) => {
+    const t = transcript.toLowerCase().trim();
+    const currentStep = orderFlow.step;
+
+    // Block recognition.onend auto-restart while we're processing + awaiting APIs
+    isSpeakingRef.current = true;
+
+    const addBotMsg = (text) => {
+      setMessages(prev => [...prev, {
+        id: Date.now() + Math.random(),
+        role: 'assistant',
+        content: text,
+        timestamp: new Date(),
+      }]);
+    };
+
+    const respond = (text) => {
+      addBotMsg(text);
+      if (isVoiceModeRef.current) speakText(text, autoListen);
+    };
+
+    // Show user voice message in chat
+    setMessages(prev => [...prev, {
+      id: Date.now(),
+      role: 'user',
+      content: `🎤 ${transcript}`,
+      timestamp: new Date(),
+    }]);
+
+    // ── GREETING ────────────────────────────────────────────────────
+    if (currentStep === orderFlow.STEPS.GREETING) {
+      if (/order|medicine|buy|purchase|shop/.test(t)) {
+        const greetResult = await orderFlow.handleGreetingSelect('order');
+        // Load featured meds then announce
+        setTimeout(() => {
+          const meds = orderFlow.featuredMeds || [];
+          const names = meds.slice(0, 3).map((m, i) => `${i + 1}. ${m.name}`).join('. ');
+          respond(
+            `Great! Which medicine would you like? Here are our popular ones: ${names || '1. Augentropfen RedCare. 2. Aveeno Body Lotion. 3. Bepanthen Salbe'}. Say the number, or say the medicine name to search.`
+          );
+        }, 700);
+      } else if (/platform|issue|problem|support|bug/.test(t)) {
+        respond('For platform issues, please use the support widget in the bottom-right corner.');
+      } else {
+        isSpeakingRef.current = false; // release lock before LLM fallback
+        handleSendRef.current(transcript);
+      }
+      return;
+    }
+
+    // ── MEDICINE SELECT (featured list) ─────────────────────────────
+    if (currentStep === orderFlow.STEPS.MEDICINE_SELECT) {
+      const numMatch = t.match(/\b([1-9])\b/);
+      const num = numMatch ? parseInt(numMatch[1]) : null;
+      const meds = orderFlow.featuredMeds || [];
+      if (num && meds[num - 1]) {
+        const med = meds[num - 1];
+        orderFlow.handleMedicineSelect(med);
+        respond(`${med.name} selected — ₹${med.price || 'checking price'} each. How many units would you like? Say a number.`);
+      } else {
+        // User said a name — search directly via API (avoids stale state)
+        respond(`Searching for "${transcript}"...`);
+        try {
+          const data = await orderAutomationService.searchMedicines(transcript);
+          const results = data?.medicines || data || [];
+          voiceSearchResultsRef.current = results;
+          // Sync into the order flow search results too
+          orderFlow.handleOtherSearch();
+          await orderFlow.searchMedicines(transcript);
+          if (results.length === 0) {
+            respond(`No medicine found for "${transcript}". Please try a different name or spelling.`);
+          } else if (results.length === 1) {
+            const med = results[0];
+            voiceSearchResultsRef.current = results;
+            orderFlow.handleMedicineSelect(med);
+            respond(`Found ${med.name} — ₹${med.price || 'N/A'} each. How many units would you like?`);
+          } else {
+            const names = results.slice(0, 5).map((m, i) => `${i + 1}. ${m.name}`).join('. ');
+            respond(`Found ${results.length} medicines: ${names}. Say a number to select.`);
+          }
+        } catch (err) {
+          respond('Search failed. Please try again or type the medicine name.');
+        }
+      }
+      return;
+    }
+
+    // ── MEDICINE SEARCH (after "Other" selected) ─────────────────────
+    if (currentStep === orderFlow.STEPS.MEDICINE_SEARCH) {
+      const numMatch = t.match(/\b([1-9])\b/);
+      const num = numMatch ? parseInt(numMatch[1]) : null;
+      const cachedResults = voiceSearchResultsRef.current;
+
+      if (num && cachedResults[num - 1]) {
+        // User selected a numbered result
+        const med = cachedResults[num - 1];
+        orderFlow.handleMedicineSelect(med);
+        respond(`${med.name} selected — ₹${med.price || 'N/A'} each. How many units would you like? Say a number.`);
+      } else {
+        // New search query
+        respond(`Searching for "${transcript}"...`);
+        try {
+          const data = await orderAutomationService.searchMedicines(transcript);
+          const results = data?.medicines || data || [];
+          voiceSearchResultsRef.current = results;
+          await orderFlow.searchMedicines(transcript); // sync UI list too
+          if (results.length === 0) {
+            respond(`No medicine found for "${transcript}". Please try a different name.`);
+          } else if (results.length === 1) {
+            const med = results[0];
+            orderFlow.handleMedicineSelect(med);
+            respond(`Found ${med.name} — ₹${med.price || 'N/A'} each. How many units would you like?`);
+          } else {
+            const names = results.slice(0, 5).map((m, i) => `${i + 1}. ${m.name}`).join('. ');
+            respond(`Found ${results.length} results: ${names}. Say a number to select.`);
+          }
+        } catch (err) {
+          respond('Search failed. Please try again.');
+        }
+      }
+      return;
+    }
+
+    // ── QUANTITY ────────────────────────────────────────────────────
+    if (currentStep === orderFlow.STEPS.QUANTITY) {
+      // Parse spoken numbers ("two" → 2, "three" → 3, etc.)
+      const wordNums = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+      let qty = null;
+      for (const [word, val] of Object.entries(wordNums)) {
+        if (t.includes(word)) { qty = val; break; }
+      }
+      if (!qty) {
+        const numMatch = t.match(/\b([1-9][0-9]?)\b/);
+        qty = numMatch ? parseInt(numMatch[1]) : null;
+      }
+
+      if (qty && qty > 0 && qty <= 99) {
+        const medName = orderFlow.selectedMedicine?.name || 'the medicine';
+        const price = orderFlow.selectedMedicine?.price || 0;
+        orderFlow.handleAddToCart(qty);
+        respond(
+          `Added ${qty} unit${qty > 1 ? 's' : ''} of ${medName} to your cart. ` +
+          `Subtotal: ₹${(price * qty).toFixed(2)}. ` +
+          `Say "checkout" to proceed, or "add more" to add another medicine.`
+        );
+      } else {
+        respond(`Please say how many units you want. For example, say "two" or "3".`);
+      }
+      return;
+    }
+
+    // ── CART REVIEW ─────────────────────────────────────────────────
+    if (currentStep === orderFlow.STEPS.CART_REVIEW) {
+      if (/checkout|proceed|pay|confirm|yes|done|order now|place/.test(t)) {
+        orderFlow.handleCheckout();
+        voiceAddressStepRef.current = 0;
+        voiceAddressDataRef.current = {};
+        respond('Perfect! Let\'s collect your delivery details. Please say your street address.');
+      } else if (/add more|another|more medicine|again/.test(t)) {
+        await orderFlow.handleAddMore();
+        respond('Which medicine would you like to add? Say the name or a number.');
+      } else if (/remove|delete|cancel cart/.test(t)) {
+        respond('To remove an item please use the cart panel. Say "checkout" to proceed or "add more" to continue shopping.');
+      } else {
+        respond('Say "checkout" to proceed to payment, or "add more medicines" to keep adding.');
+      }
+      return;
+    }
+
+    // ── ADDRESS (sequential voice collection) ───────────────────────
+    if (currentStep === orderFlow.STEPS.ADDRESS) {
+      // Phone is optional — only collect street, city, state, pincode via voice
+      const fields = ['street', 'city', 'state', 'pincode'];
+      const nextPrompts = [
+        'Street address saved. Now please say your city.',
+        'City saved. Now please say your state.',
+        'State saved. Now please say your 6-digit PIN code.',
+      ];
+      const step = voiceAddressStepRef.current;
+      voiceAddressDataRef.current[fields[step]] = transcript;
+
+      if (step < fields.length - 1) {
+        voiceAddressStepRef.current = step + 1;
+        respond(nextPrompts[step]);
+      } else {
+        const addr = { ...voiceAddressDataRef.current, phone: '' };
+        orderFlow.handleAddressSubmit(addr);
+        voiceAddressStepRef.current = 0;
+        respond(
+          `Address confirmed: ${addr.street}, ${addr.city}, ${addr.state} — ${addr.pincode}. ` +
+          `Now choose your delivery speed. Say: Standard for free 3 to 5 days, Express for ₹50 in 1 to 2 days, or Same Day for ₹100 within 24 hours.`
+        );
+      }
+      return;
+    }
+
+    // ── DELIVERY ────────────────────────────────────────────────────
+    if (currentStep === orderFlow.STEPS.DELIVERY) {
+      if (/standard|free|\b1\b|3.?5|three|five day/.test(t)) {
+        orderFlow.handleDeliverySelect('standard', 0);
+        respond('Standard delivery selected — Free, 3 to 5 business days. Now say "cash on delivery" or "online payment" for your payment method.');
+      } else if (/express|\b2\b|1.?2|one|two day|fast/.test(t)) {
+        orderFlow.handleDeliverySelect('express', 50);
+        respond('Express delivery selected — ₹50, 1 to 2 business days. Say "cash on delivery" or "online payment".');
+      } else if (/same.?day|\b3\b|urgent|24 hour|today/.test(t)) {
+        orderFlow.handleDeliverySelect('same_day', 100);
+        respond('Same day delivery selected — ₹100, within 24 hours. Say "cash on delivery" or "online payment".');
+      } else {
+        respond('Please choose a delivery speed. Say "standard" for free 3-5 days, "express" for ₹50 in 1-2 days, or "same day" for ₹100 in 24 hours.');
+      }
+      return;
+    }
+
+    // ── PAYMENT ─────────────────────────────────────────────────────
+    if (currentStep === orderFlow.STEPS.PAYMENT) {
+      if (/cod|cash on delivery|cash delivery|cash/.test(t)) {
+        orderFlow.handlePaymentSelect('cod');
+        respond('Cash on delivery selected. Your order summary will appear now. Please review it and say "place order" to confirm.');
+      } else if (/online|razorpay|card|digital|upi|net banking|pay online/.test(t)) {
+        orderFlow.handlePaymentSelect('razorpay');
+        respond('Online payment selected. Your order summary will appear now. Say "place order" to open the payment gateway.');
+      } else {
+        respond('Please say "cash on delivery" or "online payment" to choose your payment method.');
+      }
+      return;
+    }
+
+    // ── ORDER SUMMARY — "place order" triggers payment ───────────────
+    if (currentStep === orderFlow.STEPS.SUMMARY) {
+      if (/place order|confirm|yes|proceed|ok|sure|pay now|order now/.test(t)) {
+        respond('Placing your order now, please wait...');
+        try {
+          const result = await orderFlow.handlePlaceOrder();
+          if (result) {
+            voiceOrderResultRef.current = result;
+            if (orderFlow.paymentMethod === 'razorpay') {
+              respond(`Opening payment gateway for ₹${result.total?.toFixed(2)}. Please complete the payment on screen. I will guide you once payment is confirmed.`);
+              // Razorpay modal is opened by handlePlaceOrder → openRazorpay
+              // The useEffect watching orderFlow.step will auto-speak post-order options
+            } else {
+              // COD — step moves to POST_ORDER; useEffect will speak the options
+              respond(`Order placed! You will receive a confirmation shortly.`);
+            }
+          }
+        } catch (err) {
+          respond('Failed to place the order. Please check your details and try again, or tap Confirm on screen.');
+        }
+      } else if (/cancel|back|no|stop/.test(t)) {
+        orderFlow.goBack();
+        respond('Going back. Your cart is still saved. Say "checkout" to try again.');
+      } else {
+        respond('Say "place order" to confirm, or "cancel" to go back.');
+      }
+      return;
+    }
+
+    // ── RAZORPAY in progress — block voice, remind user to pay on screen ─
+    if (currentStep === orderFlow.STEPS.RAZORPAY) {
+      respond('Payment is in progress. Please complete it on the screen. I will guide you automatically once payment is confirmed.');
+      return;
+    }
+
+    // ── POST ORDER — voice navigation ────────────────────────────────
+    if (currentStep === orderFlow.STEPS.POST_ORDER) {
+      if (/view order|my order|order list|orders/.test(t)) {
+        respond('Opening your orders page...');
+        setTimeout(() => navigate('/orders'), 600);
+      } else if (/continue shopping|home|shop more|browse/.test(t)) {
+        respond('Taking you to the home page...');
+        setTimeout(() => navigate('/'), 600);
+      } else if (/track order|track|tracking|where is my order/.test(t)) {
+        const dbId = voiceOrderResultRef.current?.orderDbId || orderFlow.orderResult?.orderDbId;
+        if (dbId) {
+          respond('Opening order tracking...');
+          setTimeout(() => navigate(`/orders/${dbId}`), 600);
+        } else {
+          respond('Opening your orders page to find tracking...');
+          setTimeout(() => navigate('/orders'), 600);
+        }
+      } else if (/invoice|bill|receipt|view invoice/.test(t)) {
+        const dbId = voiceOrderResultRef.current?.orderDbId || orderFlow.orderResult?.orderDbId;
+        if (dbId) {
+          respond('Opening your invoice...');
+          setTimeout(() => navigate(`/invoice/${dbId}`), 600);
+        } else {
+          respond('Opening your orders to find the invoice...');
+          setTimeout(() => navigate('/orders'), 600);
+        }
+      } else {
+        const orderRef = voiceOrderResultRef.current?.orderId || orderFlow.orderResult?.orderId || '';
+        respond(
+          `Your order ${orderRef ? `(${orderRef}) ` : ''}is placed! What would you like to do? ` +
+          `Say "view orders", "continue shopping", "track order", or "view invoice".`
+        );
+      }
+      return;
+    }
+
+    // Default: pass to LLM chat
+    isSpeakingRef.current = false; // release lock before LLM fallback
+    handleSendRef.current(transcript);
+  };
+
+  // Always keep processVoiceRef pointing to latest processor
+  processVoiceRef.current = processVoiceForOrderFlow;
 
   const handleNewChat = async () => {
     try {
       isLoadedSessionRef.current = false;
+      // End the current session first so startSession creates a fresh one
+      if (activeSessionId) {
+        try {
+          await chatService.endSession(activeSessionId);
+        } catch (_) { /* ok if end fails */ }
+      }
       const session = await chatService.startSession();
       setActiveSessionId(session.sessionId);
       setSession(session.sessionId);
@@ -636,17 +1069,35 @@ export default function ChatPage() {
       toast.error('Voice input not supported in this browser. Try Chrome.');
       return;
     }
-
-    if (isListening) {
-      recognition.stop();
-      return;
-    }
-
-    try {
-      recognition.start();
-    } catch (e) {
+    if (isListening) { recognition.stop(); return; }
+    try { recognition.start(); } catch (e) {
       console.error('Failed to start voice recognition:', e);
       toast.error('Failed to start voice input. Please try again.');
+    }
+  };
+
+  // Toggle continuous voice dialog mode (hands-free ordering)
+  const handleToggleVoiceMode = () => {
+    const recognition = recognitionRef.current;
+    if (!recognition) {
+      toast.error('Voice input not supported in this browser. Try Chrome.');
+      return;
+    }
+    const newMode = !isVoiceMode;
+    setIsVoiceMode(newMode);
+    isVoiceModeRef.current = newMode;
+    if (newMode) {
+      toast.success('🎤 Voice Mode ON — say "order medicine" to start!', { duration: 3000 });
+      const greeting = "Voice mode active. Say order medicine to start ordering, or ask any pharmacy question.";
+      window.speechSynthesis?.cancel();
+      const utt = new SpeechSynthesisUtterance(greeting);
+      utt.rate = 1.05;
+      utt.onend = () => setTimeout(() => { try { recognition.start(); } catch (_) {} }, 300);
+      window.speechSynthesis?.speak(utt);
+    } else {
+      window.speechSynthesis?.cancel();
+      recognition.stop();
+      toast('🔇 Voice Mode OFF', { icon: '🔇', duration: 2000 });
     }
   };
 
@@ -665,64 +1116,101 @@ export default function ChatPage() {
 
     setIsUploading(true);
     try {
+      // Step 1 — Upload the file, get prescriptionId back
       const formData = new FormData();
       formData.append('prescription', uploadedFile);
-      
-      await prescriptionService.upload(formData);
-      
-      toast.success('Prescription uploaded successfully!');
+      const uploadResult = await prescriptionService.upload(formData);
+      const prescriptionId = uploadResult?.prescriptionId || uploadResult?._id || uploadResult?.id;
+
+      toast.success('Prescription uploaded! Analyzing…');
       setIsUploadModalOpen(false);
       setUploadedFile(null);
-      
-      // Add a message to the chat
+
+      // Show a "uploading" user message immediately
       const userMessage = {
         id: Date.now(),
         role: 'user',
-        content: 'I have uploaded my prescription. Can you analyze it and suggest medicines?',
+        content: '📋 I have uploaded my prescription. Analyzing it now…',
         timestamp: new Date(),
       };
-      
       setMessages((prev) => [...prev, userMessage]);
-      setIsLoading(true);
-      
-      // Ensure session exists
-      if (!activeSessionId) {
-        const session = await chatService.startSession();
-        setActiveSessionId(session.sessionId);
-        setSession(session.sessionId);
-        
-        const response = await chatService.sendMessage({
-          sessionId: session.sessionId,
-          message: 'I have uploaded a prescription. Can you analyze it?',
-        });
-        
-        const assistantContent = response?.message || response?.content || '';
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now() + 1,
-            role: 'assistant',
-            content: assistantContent,
-            ...response,
-          },
-        ]);
-      } else {
-        const response = await chatService.sendMessage({
-          sessionId: activeSessionId,
-          message: 'I have uploaded a prescription. Can you analyze it?',
-        });
-        
-        const assistantContent = response?.message || response?.content || '';
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now() + 1,
-            role: 'assistant',
-            content: assistantContent,
-            ...response,
-          },
-        ]);
+
+      // Step 2 — Call Gemini analyze (this triggers OCR + cart auto-fill)
+      let analyzeResult = null;
+      if (prescriptionId) {
+        try {
+          analyzeResult = await prescriptionService.analyze(prescriptionId);
+        } catch (analyzeErr) {
+          console.error('Prescription analyze error:', analyzeErr);
+        }
       }
+
+      // Step 3 — Build a rich assistant reply based on analysis results
+      let assistantContent = '';
+      if (analyzeResult) {
+        const added = analyzeResult.cartAutoFill?.added || [];
+        const notFound = analyzeResult.cartAutoFill?.notFound || [];
+        const medicines = analyzeResult.extractedData?.medicines || [];
+        const total = medicines.length || added.length + notFound.length;
+
+        if (total === 0) {
+          assistantContent = `📋 I analyzed your prescription but couldn't extract any medicines automatically. Please type the medicine names and I'll help you order them.`;
+        } else {
+          assistantContent = `✅ **Prescription Analyzed!** I found **${total} medicine(s)**:\n\n`;
+
+          if (added.length > 0) {
+            assistantContent += `**Added to your cart (${added.length}):**\n`;
+            added.forEach((m) => {
+              assistantContent += `• ${m.name || m.medicineName || m} — ₹${m.price || '—'}\n`;
+            });
+            assistantContent += `\n`;
+          }
+
+          if (notFound.length > 0) {
+            assistantContent += `**Not found in inventory (${notFound.length}):**\n`;
+            notFound.forEach((name) => {
+              assistantContent += `• ${typeof name === 'string' ? name : name.name || name}\n`;
+            });
+            assistantContent += `\n`;
+          }
+
+          if (added.length > 0) {
+            assistantContent += `Your cart has been updated. Would you like to **proceed to checkout** or add more medicines?`;
+          } else {
+            assistantContent += `None of the extracted medicines are currently in stock. Please type any medicine name and I'll search our inventory for you.`;
+          }
+        }
+      } else {
+        assistantContent = `📋 Prescription uploaded! I wasn't able to auto-analyze it. Please type the medicine names and quantities and I'll add them to your cart.`;
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          role: 'assistant',
+          content: assistantContent,
+          timestamp: new Date(),
+          type: 'prescription_result',
+        },
+      ]);
+
+      // Step 4 — Also notify the active chat session so the LLM has context
+      setIsLoading(true);
+      try {
+        let sid = activeSessionId;
+        if (!sid) {
+          const session = await chatService.startSession();
+          sid = session.sessionId;
+          setActiveSessionId(sid);
+          setSession(sid);
+        }
+        const summaryMsg = analyzeResult
+          ? `Prescription analyzed: ${(analyzeResult.cartAutoFill?.added || []).length} medicines added to cart, ${(analyzeResult.cartAutoFill?.notFound || []).length} not found.`
+          : 'Prescription uploaded but analysis was unavailable.';
+        await chatService.sendMessage({ sessionId: sid, message: summaryMsg });
+      } catch (_) { /* non-critical */ }
+
     } catch (error) {
       console.error('Upload error:', error);
       toast.error('Failed to upload prescription');
@@ -764,10 +1252,10 @@ export default function ChatPage() {
                 <Bot className="h-6 w-6 text-gray-900" />
               </div>
               <div>
-                <p className="text-lg font-bold text-gray-900">KlugMed AI Assistant</p>
+                <p className="text-lg font-bold text-gray-900">MediBot — MediMart Assistant</p>
                 <span className="flex items-center gap-2 text-sm text-gray-600">
                   <span className="inline-block h-2 w-2 rounded-full bg-green-500 animate-pulse" />
-                  Ask anything about medicines
+                  {isVoiceMode ? '🎤 Voice Mode Active — listening for your commands' : 'Ask, speak, or upload a prescription'}
                 </span>
               </div>
             </div>
@@ -821,8 +1309,8 @@ export default function ChatPage() {
               <div className="w-full max-w-lg">
                 <div className="text-center mb-6">
                   <Pill className="mx-auto h-16 w-16 text-brand.green/30 mb-4" />
-                  <h2 className="text-xl font-bold text-gray-800 mb-2">Welcome to KlugMed Pharmacy! 👋</h2>
-                  <p className="text-gray-500">How can I help you today?</p>
+                  <h2 className="text-xl font-bold text-gray-800 mb-2">Welcome to MediMart! 🌿</h2>
+                  <p className="text-gray-500">I'm MediBot — type, speak, or upload a prescription to get started!</p>
                 </div>
                 <GreetingOptions onSelect={async (option) => {
                   const result = await orderFlow.handleGreetingSelect(option);
@@ -1095,6 +1583,17 @@ export default function ChatPage() {
 
         {/* Enhanced Input Area */}
         <div className="border-t border-gray-200/50 bg-white/80 backdrop-blur p-4">
+          {/* Voice Mode status bar */}
+          {isVoiceMode && (
+            <div className="mb-2 flex items-center gap-2 rounded-xl bg-green-600 px-4 py-2 text-white text-sm font-semibold shadow">
+              <span className="relative flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-white" />
+              </span>
+              🎤 Voice Mode Active — {isListening ? 'Listening...' : 'Speak to order medicines step by step'}
+              <button onClick={handleToggleVoiceMode} className="ml-auto text-white/80 hover:text-white font-bold text-xs border border-white/40 rounded px-2 py-0.5">Stop</button>
+            </div>
+          )}
           <div className="flex gap-3">
             <div className="flex flex-1 items-center gap-2 rounded-xl border-2 border-gray-200 bg-white/90 backdrop-blur px-4 py-3 focus-within:border-brand.green focus-within:shadow-lg focus-within:ring-2 focus-within:ring-brand.green/20 transition-all">
               <button
@@ -1103,7 +1602,7 @@ export default function ChatPage() {
                 onClick={handleToggleVoice}
                 disabled={!recognitionRef.current}
                 aria-label="Voice input"
-                title={isListening ? 'Listening...' : 'Click to use voice input'}
+                title={isListening ? 'Listening...' : 'Click for single voice input'}
               >
                 <Mic className="h-5 w-5" />
               </button>
@@ -1112,10 +1611,24 @@ export default function ChatPage() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-                placeholder={isListening ? '👂 Listening...' : '💬 Type or speak to ask about medicines...'}
+                placeholder={isListening ? '👂 Listening... speak now' : isVoiceMode ? '🎤 Voice Mode ON — speak your command' : '💬 Type or speak to order medicines...'}
                 className="flex-1 border-none bg-transparent px-2 py-1 outline-none placeholder-gray-400"
               />
             </div>
+            {/* Voice Mode toggle button */}
+            <button
+              type="button"
+              onClick={handleToggleVoiceMode}
+              title={isVoiceMode ? 'Turn off voice mode' : 'Turn on voice mode (hands-free ordering)'}
+              className={`flex items-center gap-1.5 rounded-xl px-4 py-3 text-sm font-bold shadow-lg transition-all ${
+                isVoiceMode
+                  ? 'bg-green-600 text-white hover:bg-green-700'
+                  : 'bg-gray-100 text-gray-600 hover:bg-green-50 hover:text-green-700 border border-gray-200'
+              }`}
+            >
+              <Mic className={`h-4 w-4 ${isVoiceMode ? 'animate-pulse' : ''}`} />
+              <span className="hidden sm:inline">{isVoiceMode ? 'Voice ON' : 'Voice'}</span>
+            </button>
             <Button
               size="lg"
               className="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-gray-900 shadow-lg hover:shadow-xl transition-all transform hover:scale-105"

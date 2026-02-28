@@ -25,7 +25,7 @@ Check these are set in `.env`:
 ```dotenv
 # Critical for Agent
 GROQ_API_KEY=[REDACTED_SECRET]
-ELEVENLABS_API_KEY=sk_ef843328ca1d7819962cbf6125408c48a9617b7fba6f85f1
+ELEVENLABS_API_KEY=sk_9b710f6e018bd437937f3bf412b438bde06e48494996ddd6
 RAZORPAY_KEY_ID=rzp_test_SK3yNBLIFAKi90
 N8N_WEBHOOK_URL=https://[your-ngrok-url]/webhook/emailbot
 ```

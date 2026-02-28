@@ -698,10 +698,10 @@ export function useOrderFlow() {
   // Open Razorpay
   const openRazorpay = useCallback((orderData) => {
     const options = {
-      key: 'rzp_test_SK3yNBLIFAKi90',
+      key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_SK3yNBLIFAKi90',
       amount: Math.round(orderData.total * 100),
       currency: 'INR',
-      name: 'KlugMed Pharmacy',
+      name: 'MediMart Pharmacy',
       description: `Order ${orderData.orderId}`,
       order_id: orderData.razorpayOrderId,
       handler: async function (response) {

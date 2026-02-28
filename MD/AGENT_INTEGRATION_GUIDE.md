@@ -328,7 +328,7 @@ GROQ_API_KEY=[REDACTED_SECRET]
 GROQ_API_BASE_URL=https://api.groq.com/openai/v1
 
 # ElevenLabs (for Voice/TTS)
-ELEVENLABS_API_KEY=sk_ef843328ca1d7819962cbf6125408c48a9617b7fba6f85f1
+ELEVENLABS_API_KEY=sk_9b710f6e018bd437937f3bf412b438bde06e48494996ddd6
 ELEVENLABS_MODEL=eleven_multilingual_v2
 
 # Razorpay Payment Gateway

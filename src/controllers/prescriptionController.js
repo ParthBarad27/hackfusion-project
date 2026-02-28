@@ -412,21 +412,9 @@ Return ONLY valid JSON (no markdown, no backticks):
       console.log(`Cart auto-fill: added=${cartResult.added.length}, notFound=${cartResult.notFound.length}`);
     }
 
-    // ── Step 6: Trigger agent automation (non-blocking) ───────────────────
-    try {
-      const agentPayload = {
-        intent: 'analyze_prescription',
-        userId: req.user.id,
-        prescriptionId: req.params.id,
-        medicines: medicines.map((m) => m.medicine_name || m.name),
-        cartAdded: cartResult.added,
-      };
-      // Fire-and-forget to internal chat endpoint so agents pick it up
-      axios.post(`http://localhost:${process.env.PORT || 5000}/api/v1/chat/message`,
-        { content: `Prescription analyzed: ${JSON.stringify(agentPayload)}`, role: 'system' },
-        { timeout: 5000 }
-      ).catch(() => {}); // silent fail — agents are optional
-    } catch (_) {}
+    // ── Step 6: Log analysis result (no-op — cart auto-fill already handled above) ──
+    // Previously attempted fire-and-forget to chat endpoint but used wrong body format.
+    // Cart was already filled in Step 5 — no additional notification needed here.
 
     return res.status(200).json({
       success: true,

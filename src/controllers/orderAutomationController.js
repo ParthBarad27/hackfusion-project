@@ -57,13 +57,19 @@ const checkStock = async (req, res) => {
 const createAutomatedOrder = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { items, shippingAddress, paymentMethod, deliveryOption } = req.body;
+    const { items, paymentMethod, deliveryOption } = req.body;
+    // Normalize address: accept both "pincode" and "zipCode" field names
+    const rawAddr = req.body.shippingAddress || {};
+    const shippingAddress = {
+      ...rawAddr,
+      pincode: rawAddr.pincode || rawAddr.zipCode, // normalize zipCode → pincode
+    };
 
     if (!items || !items.length) {
       return errorResponse(res, 'At least one item is required', 400);
     }
-    if (!shippingAddress || !shippingAddress.street || !shippingAddress.city || !shippingAddress.pincode) {
-      return errorResponse(res, 'Complete shipping address is required', 400);
+    if (!shippingAddress.street || !shippingAddress.city || !shippingAddress.pincode) {
+      return errorResponse(res, 'Complete shipping address is required (street, city, pincode)', 400);
     }
 
     const result = await orderAutomationService.createAutomatedOrder({
@@ -103,31 +109,105 @@ const createAutomatedOrder = async (req, res) => {
   }
 };
 
+// Initiate Razorpay payment — creates order in DB + Razorpay, returns razorpayOrderId
+const initRazorpayPayment = async (req, res) => {
+  try {
+    const { createRazorpayOrder } = require('../utils/razorpay');
+    const Order = require('../models/Order');
+    const userId = req.user.id;
+    const { items, deliveryOption } = req.body;
+    const rawAddr = req.body.shippingAddress || {};
+    const shippingAddress = { ...rawAddr, pincode: rawAddr.pincode || rawAddr.zipCode };
+
+    if (!items || !items.length)
+      return errorResponse(res, 'At least one item is required', 400);
+    if (!shippingAddress.street || !shippingAddress.city || !shippingAddress.pincode)
+      return errorResponse(res, 'Complete shipping address required', 400);
+
+    // Create order in DB with pending_payment status
+    const result = await orderAutomationService.createAutomatedOrder({
+      userId, items, shippingAddress,
+      paymentMethod: 'razorpay',
+      deliveryOption: deliveryOption || 'standard',
+    });
+    if (!result.success) return errorResponse(res, result.error, 400);
+
+    // Create Razorpay order
+    const rzpOrder = await createRazorpayOrder(result.total, result.order._id.toString());
+
+    // Store Razorpay order ID on our DB record
+    await Order.findByIdAndUpdate(result.order._id, {
+      status: 'pending_payment',
+      'paymentDetails.razorpayOrderId': rzpOrder.id,
+    });
+
+    successResponse(res, {
+      razorpayOrderId: rzpOrder.id,
+      orderId: result.order.orderId,
+      orderDbId: result.order._id,
+      amount: result.total,
+      keyId: process.env.RAZORPAY_KEY_ID,
+    }, 'Payment initiated');
+  } catch (error) {
+    console.error('[Razorpay init]', error.message);
+    // Return success:false — frontend falls back to COD
+    res.status(200).send({ success: false, message: 'Razorpay not available. Use COD.', error: error.message });
+  }
+};
+
 // Confirm payment (after Razorpay success callback)
 const confirmPayment = async (req, res) => {
   try {
-    const { orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature } = req.body;
+    const { verifyPaymentSignature } = require('../utils/razorpay');
     const Order = require('../models/Order');
-    
-    const order = await Order.findOne({ orderId });
+    const {
+      orderId, orderDbId,
+      razorpay_payment_id, razorpay_order_id, razorpay_signature,
+      // legacy field names
+      razorpayPaymentId, razorpayOrderId, razorpaySignature,
+    } = req.body;
+
+    const paymentId  = razorpay_payment_id  || razorpayPaymentId;
+    const rzpOrderId = razorpay_order_id    || razorpayOrderId;
+    const signature  = razorpay_signature   || razorpaySignature;
+
+    // Find order by MongoDB _id or ORD_xxx string
+    let order = null;
+    if (orderDbId && orderDbId.match(/^[a-f\d]{24}$/i)) {
+      order = await Order.findById(orderDbId);
+    }
+    if (!order && orderId) {
+      if (orderId.match(/^[a-f\d]{24}$/i)) order = await Order.findById(orderId);
+      if (!order) order = await Order.findOne({ orderId });
+    }
     if (!order) return errorResponse(res, 'Order not found', 404);
+
+    // Verify Razorpay signature
+    if (rzpOrderId && paymentId && signature) {
+      const valid = verifyPaymentSignature(rzpOrderId, paymentId, signature);
+      if (!valid) return errorResponse(res, 'Payment signature verification failed', 400);
+    }
 
     order.status = 'confirmed';
     order.paymentStatus = 'paid';
     order.paymentDetails = {
-      razorpayPaymentId,
-      razorpayOrderId,
-      razorpaySignature,
+      ...(order.paymentDetails || {}),
+      razorpay_payment_id: paymentId,
+      razorpay_order_id:   rzpOrderId,
+      razorpay_signature:  signature,
       paidAt: new Date(),
     };
     await order.save();
 
-    // Send confirmation email
     const userId = order.userId;
-    orderAutomationService.sendOrderConfirmationEmail(userId, orderId).catch(console.error);
-    orderAutomationService.sendOrderInvoiceWhatsApp(userId, orderId).catch(console.error);
+    orderAutomationService.sendOrderConfirmationEmail(userId, order.orderId).catch(console.error);
+    orderAutomationService.sendOrderInvoiceWhatsApp(userId, order.orderId).catch(console.error);
 
-    successResponse(res, { orderId, status: 'confirmed' }, 'Payment confirmed');
+    successResponse(res, {
+      orderId: order.orderId,
+      orderDbId: order._id,
+      status: 'confirmed',
+    }, 'Payment confirmed');
   } catch (error) {
     errorResponse(res, error.message);
   }
@@ -162,6 +242,7 @@ module.exports = {
   getFeaturedMedicines,
   checkStock,
   createAutomatedOrder,
+  initRazorpayPayment,
   confirmPayment,
   acceptOrder,
 };

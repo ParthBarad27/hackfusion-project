@@ -427,3 +427,50 @@ exports.verifyOTP = async (req, res) => {
     errorResponse(res, 'Error verifying OTP', 500, error.message);
   }
 };
+
+/**
+ * @desc    Avatar service auto-login — generates a short-lived JWT for a user identified by phone.
+ *          Used by the AI Avatar frontend to bridge sessions into the main frontend.
+ * @route   POST /api/v1/auth/avatar-login
+ * @access  Protected by x-avatar-key service header
+ */
+exports.avatarLogin = async (req, res) => {
+  try {
+    const serviceKey = req.header('x-avatar-key');
+    const expectedKey = process.env.AVATAR_SERVICE_KEY;
+
+    if (!serviceKey || !expectedKey || serviceKey !== expectedKey) {
+      return errorResponse(res, 'Unauthorized', 401);
+    }
+
+    const { phone } = req.body;
+    if (!phone) return errorResponse(res, 'Phone number is required', 400);
+
+    const user = await User.findOne({ phone });
+    if (!user) {
+      return errorResponse(res, `No account found for phone ${phone}. Please register on MediSync first.`, 404);
+    }
+
+    // Generate a 6-hour token (long enough for a demo/work session)
+    const jwt = require('jsonwebtoken');
+    const accessToken = jwt.sign(
+      { id: user._id, role: user.role },
+      process.env.JWT_ACCESS_SECRET,
+      { expiresIn: '6h' }
+    );
+    const refreshToken = generateRefreshToken(user._id, user.role);
+
+    const userData = {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      phone: user.phone,
+      role: user.role,
+      isActive: user.isActive,
+    };
+
+    successResponse(res, { accessToken, refreshToken, user: userData, role: user.role }, 'Avatar login successful');
+  } catch (error) {
+    errorResponse(res, 'Avatar login failed', 500, error.message);
+  }
+};

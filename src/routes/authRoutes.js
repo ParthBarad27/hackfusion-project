@@ -7,7 +7,8 @@ const {
   refreshToken,
   forgotPassword,
   resetPassword,
-  verifyOTP
+  verifyOTP,
+  avatarLogin,
 } = require('../controllers/authController');
 const { authenticate } = require('../middleware/auth');
 
@@ -59,5 +60,12 @@ router.post('/reset-password', resetPassword);
  * @access  Public
  */
 router.post('/verify-otp', verifyOTP);
+
+/**
+ * @route   POST /api/v1/auth/avatar-login
+ * @desc    AI Avatar service: generate JWT for user identified by phone (requires x-avatar-key)
+ * @access  Service (x-avatar-key header)
+ */
+router.post('/avatar-login', avatarLogin);
 
 module.exports = router;

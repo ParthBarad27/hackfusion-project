@@ -1,12 +1,13 @@
 const express = require('express');
 const router = express.Router();
-const { protect } = require('../middleware/auth');
+const { protect, avatarServiceAuth } = require('../middleware/auth');
 const {
   searchMedicines,
   getAllMedicines,
   getFeaturedMedicines,
   checkStock,
   createAutomatedOrder,
+  initRazorpayPayment,
   confirmPayment,
   acceptOrder,
 } = require('../controllers/orderAutomationController');
@@ -18,8 +19,10 @@ router.get('/medicines/featured', protect, getFeaturedMedicines);
 
 // Order flow
 router.post('/stock/check', protect, checkStock);
-router.post('/order/create', protect, createAutomatedOrder);
-router.post('/order/confirm-payment', protect, confirmPayment);
+// avatarServiceAuth: accepts either x-avatar-key service header (for AI Avatar) OR normal Bearer JWT
+router.post('/order/create', avatarServiceAuth, createAutomatedOrder);
+router.post('/order/razorpay-init', avatarServiceAuth, initRazorpayPayment);
+router.post('/order/confirm-payment', avatarServiceAuth, confirmPayment);
 
 // Pharmacist accept
 router.put('/order/:orderId/accept', protect, acceptOrder);

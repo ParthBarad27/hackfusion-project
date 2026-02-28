@@ -19,17 +19,25 @@ export const ChatProvider = ({ children }) => {
   const [error, setError] = useState(null);
   const [selectedLanguage, setSelectedLanguage] = useState("english");
   const [stopSignal, setStopSignal] = useState(0);
+  // Conversation history sent to backend so LLM remembers context
+  const [conversationHistory, setConversationHistory] = useState([]);
 
-  const chat = async (message) => {
+  const chat = async (userText, orderContext = null) => {
     setLoading(true);
     setError(null);
     try {
+      // Keep last 12 turns (6 user + 6 assistant) to avoid exceeding token limit
+      const historyToSend = conversationHistory.slice(-12);
+
       const data = await fetch(`${backendUrl}/chat`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ message, language: selectedLanguage }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: userText,
+          language: selectedLanguage,
+          history: historyToSend,
+          orderContext,   // current order step/state so AI stays in context
+        }),
       });
       if (!data.ok) {
         const errBody = await data.json().catch(() => ({}));
@@ -38,7 +46,14 @@ export const ChatProvider = ({ children }) => {
       const json = await data.json();
       const resp = json.messages;
       if (!Array.isArray(resp)) throw new Error("Invalid response from server");
-      setMessages((messages) => [...messages, ...resp]);
+      setMessages((prev) => [...prev, ...resp]);
+      // Append user turn + combined assistant text to history
+      const assistantText = resp.map((m) => m.text).join(" ");
+      setConversationHistory((prev) => [
+        ...prev,
+        { role: "user",      content: userText },
+        { role: "assistant", content: assistantText },
+      ]);
     } catch (err) {
       console.error("Chat error:", err.message);
       setError(err.message);
@@ -46,6 +61,7 @@ export const ChatProvider = ({ children }) => {
       setLoading(false);
     }
   };
+
   const onMessagePlayed = () => {
     setMessages((messages) => messages.slice(1));
   };
@@ -54,6 +70,7 @@ export const ChatProvider = ({ children }) => {
     setMessages([]);
     setMessage(null);
     setLoading(false);
+    setConversationHistory([]);          // reset history on manual stop
     setStopSignal((signal) => signal + 1);
   };
 
