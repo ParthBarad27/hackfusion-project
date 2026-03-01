@@ -31,6 +31,7 @@ import { PrescriptionUploadModal } from '../../components/ui/PrescriptionUploadM
 import { UltraMathBackground, MedicinesBackground } from '../../components/ui';
 import { medicineService } from '../../services/medicine.service';
 import useCartStore from '../../stores/cartStore';
+import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 
 const LIMIT = 12;
@@ -140,6 +141,7 @@ const sampleMedicines = [
 ];
 
 export default function MedicinesPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [searchInput, setSearchInput] = useState(searchParams.get('search') || '');
@@ -163,7 +165,7 @@ export default function MedicinesPage() {
     
     // Directly add to cart if no prescription required
     addItem(medicine);
-    toast.success(`${medicine.name} added to cart!`);
+    toast.success(`${medicine.name} ${t('medicines.addedToCart')}!`);
   };
 
   const handlePrescriptionUpload = async (file) => {
@@ -309,13 +311,13 @@ export default function MedicinesPage() {
           <div className="max-w-3xl animate-fadeInUp">
             <Badge className="inline-flex items-center gap-2 rounded-full bg-[#b5f0a6] px-4 py-2 text-sm font-semibold text-black border border-[#b5f0a6] backdrop-blur mb-6">
               <Sparkles className="h-4 w-4" />
-              Curated Medicine Catalog
+              {t('medicines.curatedCatalog')}
             </Badge>
             <h1 className="text-5xl lg:text-6xl font-semibold text-gray-900 leading-tight">
-              Find the Right <span className="font-bold text-white bg-[#9cf06a] border border-[#9cf06a] rounded px-2">Medicine</span> Faster
+              {t('medicines.findRight')} <span className="font-bold text-white bg-[#9cf06a] border border-[#9cf06a] rounded px-2">{t('medicines.medicine')}</span> {t('medicines.faster')}
             </h1>
             <p className="mt-4 text-lg text-gray-700 max-w-2xl">
-              Browse verified stock, compare alternatives, and initiate safe orders with pharmacist support. Trusted by thousands.
+              {t('medicines.browseDescription')}
             </p>
           </div>
         </div>
@@ -329,18 +331,17 @@ export default function MedicinesPage() {
             <div className="flex flex-wrap items-center justify-between gap-4 mb-6 p-6 rounded-2xl bg-white/90 backdrop-blur border border-gray-200 shadow-lg">
               <div>
                 <p className="text-sm font-semibold text-gray-900">
-                  Showing <span className="text-brand.green font-bold">{items.length}</span> of{' '}
-                  <span className="text-brand.green font-bold">{totalItems}</span> medicines
+                  {t('medicines.showingOf', { count: items.length, total: totalItems })}
                 </p>
                 <div className="mt-1 flex items-center gap-2 text-xs text-gray-600">
                   <SlidersHorizontal className="h-4 w-4 text-brand.blue" />
-                  Smart catalog results
+                  {t('medicines.smartCatalog')}
                 </div>
               </div>
 
               <div className="flex items-center gap-3">
                 <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                  Sort By
+                  {t('medicines.sortBy')}
                 </span>
                 <select
                   className="rounded-lg border border-gray-200 bg-white/80 backdrop-blur px-4 py-2.5 text-sm font-medium focus:border-brand.green focus:ring-2 focus:ring-brand.green/20 transition-all"
@@ -350,17 +351,17 @@ export default function MedicinesPage() {
                     setPage(1);
                   }}
                 >
-                  <option value="popular">Most Popular</option>
-                  <option value="price-low">Price: Low to High</option>
-                  <option value="price-high">Price: High to Low</option>
-                  <option value="rating">Top Rated</option>
+                  <option value="popular">{t('medicines.mostPopular')}</option>
+                  <option value="price-low">{t('medicines.priceLowHigh')}</option>
+                  <option value="price-high">{t('medicines.priceHighLow')}</option>
+                  <option value="rating">{t('medicines.topRated')}</option>
                 </select>
                 <button
                   className="rounded-lg border border-gray-200 bg-white/80 backdrop-blur px-4 py-2.5 text-sm font-medium hover:border-brand.green hover:bg-white transition-all flex items-center gap-2"
                   onClick={() => setFiltersOpen(true)}
                 >
                   <Filter className="h-4 w-4" />
-                  All Filters
+                  {t('medicines.allFilters')}
                   {activeFilters.length > 0 && (
                     <span className="ml-1 px-2 py-0.5 rounded-full bg-brand.green text-white text-xs font-semibold">
                       {activeFilters.length}
@@ -373,7 +374,7 @@ export default function MedicinesPage() {
             {/* Active Filters */}
             {activeFilters.length > 0 && (
               <div className="mb-6 flex flex-wrap items-center gap-3 p-4 rounded-xl bg-brand.green/5 border border-brand.green/20">
-                <span className="text-sm font-semibold text-gray-700">Active filters:</span>
+                <span className="text-sm font-semibold text-gray-700">{t('medicines.activeFilters')}</span>
                 {activeFilters.map((filter) => (
                   <Badge
                     key={filter.key}
@@ -389,7 +390,7 @@ export default function MedicinesPage() {
                   onClick={clearAllFilters}
                   className="text-xs font-bold text-brand.blue hover:text-brand.greenDark underline transition-colors"
                 >
-                  Clear All
+                  {t('medicines.clearAll')}
                 </button>
               </div>
             )}
@@ -405,10 +406,10 @@ export default function MedicinesPage() {
                 <div className="col-span-full">
                   <EmptyState
                     icon={Pill}
-                    title="No medicines found"
-                    message="Try adjusting your filters or searching with a different term."
+                    title={t('medicines.noResults')}
+                    message={t('medicines.tryAdjusting')}
                     action={{
-                      label: 'Reset Filters',
+                      label: t('common.reset'),
                       onClick: clearAllFilters,
                     }}
                   />
@@ -430,7 +431,7 @@ export default function MedicinesPage() {
                         />
                         {(medicine.rxRequired || medicine.prescriptionRequired) && (
                           <Badge className="absolute left-3 top-3 bg-red-500/90 text-gray-900 font-semibold border-0">
-                            Rx Required
+                            {t('medicines.rxRequired')}
                           </Badge>
                         )}
                         {medicine.stock === 'Limited' && (
@@ -475,7 +476,7 @@ export default function MedicinesPage() {
                         {/* Batch Number */}
                         {medicine.batchNumber && (
                           <div className="text-xs text-gray-400 font-mono">
-                            Batch: {medicine.batchNumber}
+                            {t('medicines.batch')}: {medicine.batchNumber}
                           </div>
                         )}
 
@@ -495,7 +496,7 @@ export default function MedicinesPage() {
                         {/* Price & Button */}
                         <div className="flex items-center justify-between gap-3 border-t border-gray-100/50 pt-3">
                           <div>
-                            <p className="text-xs text-gray-500">Price</p>
+                            <p className="text-xs text-gray-500">{t('medicines.price')}</p>
                             <p className="text-2xl font-black text-black">
                               ₹{medicine.price || '250'}
                             </p>
@@ -540,12 +541,12 @@ export default function MedicinesPage() {
       <Modal
         isOpen={interactionModalOpen}
         onClose={() => setInteractionModalOpen(false)}
-        title="Check Drug Interactions"
+        title={t('medicines.checkInteractions')}
         size="lg"
       >
         <div className="space-y-4 p-6">
           <p className="text-sm text-gray-600">
-            Add medicines to check for potential drug interactions.
+            {t('medicines.addMedicinesToCheck')}
           </p>
 
           <SearchInput
@@ -607,7 +608,7 @@ export default function MedicinesPage() {
             fullWidth
             disabled={selectedMedicinesForCheck.length < 2}
           >
-            Check Interactions
+            {t('medicines.checkInteractions')}
           </Button>
 
           {selectedMedicinesForCheck.length < 2 && (
@@ -622,14 +623,14 @@ export default function MedicinesPage() {
       <Modal
         isOpen={filtersOpen}
         onClose={() => setFiltersOpen(false)}
-        title="All Filters"
+        title={t('medicines.allFilters')}
         size="md"
       >
         <div className="p-6 space-y-6 max-h-[70vh] overflow-y-auto">
           {/* Category Filter */}
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-brand.blue mb-3 block">
-              Category
+              {t('medicines.filterCategory')}
             </label>
             <select
               className="w-full rounded-xl border border-gray-200 bg-white/80 backdrop-blur px-4 py-3 text-sm font-medium focus:border-brand.green focus:ring-2 focus:ring-brand.green/20 transition-all"
@@ -651,7 +652,7 @@ export default function MedicinesPage() {
           {/* Form Filter */}
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-brand.blue mb-3 block">
-              Form
+              {t('medicines.filterForm')}
             </label>
             <select
               className="w-full rounded-xl border border-gray-200 bg-white/80 backdrop-blur px-4 py-3 text-sm font-medium focus:border-brand.green focus:ring-2 focus:ring-brand.green/20 transition-all"
@@ -672,7 +673,7 @@ export default function MedicinesPage() {
           {/* Availability Filter */}
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-brand.blue mb-3 block">
-              Availability
+              {t('medicines.filterAvailability')}
             </label>
             <div className="flex flex-col gap-2">
               {['all', 'in-stock', 'limited'].map((status) => (
@@ -698,7 +699,7 @@ export default function MedicinesPage() {
           {/* Price Range Filter */}
           <div>
             <label className="text-xs font-bold uppercase tracking-wider text-brand.blue mb-3 block">
-              Price Range
+              {t('medicines.filterPrice')}
             </label>
             <div className="grid gap-2">
               {[
@@ -733,13 +734,13 @@ export default function MedicinesPage() {
             className="bg-gradient-to-r from-brand.green to-brand.greenDark hover:from-brand.greenDark hover:to-brand.green text-brand.blue font-bold shadow-lg"
             onClick={() => setFiltersOpen(false)}
           >
-            Apply Filters
+            {t('medicines.applyFilters')}
           </Button>
 
           {/* Quick Actions in Modal */}
           <div className="border-t border-gray-200 pt-6 mt-6">
             <p className="text-xs font-bold uppercase tracking-wider text-brand.blue mb-3">
-              Quick Actions
+              {t('medicines.quickActions')}
             </p>
             <div className="space-y-3">
               <Button
@@ -752,7 +753,7 @@ export default function MedicinesPage() {
                 }}
               >
                 <ShoppingCart className="h-4 w-4 mr-2" />
-                Scan Barcode
+                {t('medicines.scanBarcode')}
               </Button>
               <Button
                 fullWidth
@@ -764,7 +765,7 @@ export default function MedicinesPage() {
                 }}
               >
                 <Sparkles className="h-4 w-4 mr-2" />
-                Ask KlugMed AI
+                {t('medicines.askAI')}
               </Button>
               <Button
                 fullWidth
@@ -777,7 +778,7 @@ export default function MedicinesPage() {
                 }}
               >
                 <AlertCircle className="h-4 w-4 mr-2" />
-                Check Interactions
+                {t('medicines.checkInteractions')}
               </Button>
             </div>
           </div>

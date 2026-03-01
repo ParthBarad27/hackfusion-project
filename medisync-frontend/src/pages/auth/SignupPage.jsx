@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -16,36 +16,35 @@ import { Button, Input } from '../../components/ui';
 import { authService } from '../../services/auth.service';
 import useAuthStore from '../../stores/authStore';
 
-const signupSchema = z
-  .object({
-    name: z.string().min(2, 'Full name is required'),
-    email: z.string().email('Enter a valid email'),
-    phone: z
-      .string()
-      .refine(
-        (val) => {
-          if (!val || val.trim() === '') return true;
-          // strip spaces, dashes, parentheses, dots then validate
-          const cleaned = val.replace(/[\s\-\.\(\)]/g, '').replace(/^\+?91/, '');
-          return /^[6-9]\d{9}$/.test(cleaned);
-        },
-        { message: 'Enter a valid 10-digit mobile number (e.g. 9876543210)' }
-      )
-      .optional()
-      .or(z.literal('')),
-    role: z.enum(['user', 'pharmacist']),
-    password: z.string().min(8, 'Password must be at least 8 characters'),
-    confirmPassword: z.string().min(8, 'Confirm your password'),
-  })
-  .refine((values) => values.password === values.confirmPassword, {
-    message: 'Passwords do not match',
-    path: ['confirmPassword'],
-  });
-
 export default function SignupPage() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { isLoggedIn, role } = useAuthStore();
+
+  const signupSchema = useMemo(() => z
+    .object({
+      name: z.string().min(2, t('auth.fullNameRequired')),
+      email: z.string().email(t('auth.validEmail')),
+      phone: z
+        .string()
+        .refine(
+          (val) => {
+            if (!val || val.trim() === '') return true;
+            const cleaned = val.replace(/[\s\-\.\(\)]/g, '').replace(/^\+?91/, '');
+            return /^[6-9]\d{9}$/.test(cleaned);
+          },
+          { message: t('auth.validPhone') }
+        )
+        .optional()
+        .or(z.literal('')),
+      role: z.enum(['user', 'pharmacist']),
+      password: z.string().min(8, t('auth.passwordMin')),
+      confirmPassword: z.string().min(8, t('auth.confirmRequired')),
+    })
+    .refine((values) => values.password === values.confirmPassword, {
+      message: t('auth.passwordsMustMatch'),
+      path: ['confirmPassword'],
+    }), [t]);
 
   // Redirect if already logged in
   useEffect(() => {
@@ -93,12 +92,12 @@ export default function SignupPage() {
         password: values.password,
         role: values.role,
       });
-      toast.success('Account created. Please verify OTP.');
+      toast.success(t('auth.accountCreated'));
       navigate('/verify-otp', { state: { email: values.email } });
     } catch (error) {
       const message =
         error?.response?.data?.message ||
-        'Unable to create account. Please try again.';
+        t('auth.unableCreate');
       toast.error(message);
     }
   };
@@ -122,7 +121,7 @@ export default function SignupPage() {
               <label className="block text-sm font-semibold text-gray-900">{t('auth.name')}</label>
               <Input
                 name="name"
-                placeholder="Your full name"
+                placeholder={t('auth.yourFullName')}
                 icon={User}
                 register={register}
                 error={errors.name?.message}
@@ -134,7 +133,7 @@ export default function SignupPage() {
               <Input
                 name="email"
                 type="email"
-                placeholder="you@example.com"
+                placeholder={t('auth.emailPlaceholder')}
                 icon={Mail}
                 register={register}
                 error={errors.email?.message}
@@ -147,7 +146,7 @@ export default function SignupPage() {
                 <span className="text-gray-500 font-medium select-none">+91</span>
                 <input
                   type="tel"
-                  placeholder="9876543210"
+                  placeholder={t('auth.phonePlaceholder')}
                   maxLength={10}
                   className="ml-2 flex-1 border-none bg-transparent text-sm outline-none placeholder-gray-400 text-gray-900"
                   {...register('phone')}
@@ -187,8 +186,8 @@ export default function SignupPage() {
               <label className="block text-sm font-semibold text-gray-900">{t('auth.iAmA', 'I am a')}</label>
               <div className="grid grid-cols-2 gap-2">
                 {[
-                  { value: 'user', icon: User, label: 'Patient' },
-                  { value: 'pharmacist', icon: Stethoscope, label: 'Pharmacist' },
+                  { value: 'user', icon: User, label: t('auth.patient') },
+                  { value: 'pharmacist', icon: Stethoscope, label: t('auth.pharmacist') },
                 ].map((r) => (
                   <label
                     key={r.value}

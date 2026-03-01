@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Package, Pill, ChevronRight, Calendar, DollarSign, FileText } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { orderService } from '../../services/order.service';
 import { Card } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
@@ -41,6 +42,7 @@ const deliveryTypeBadgeMap = {
 };
 
 export default function OrdersPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
@@ -65,11 +67,11 @@ export default function OrdersPage() {
   const totalItems = data?.total || orders.length;
 
   const statusFilters = [
-    { value: 'all', label: '📋 All Orders' },
-    { value: 'pending', label: '⏳ Pending' },
-    { value: 'active', label: '⚙ Active' },
-    { value: 'delivered', label: '✓ Delivered' },
-    { value: 'cancelled', label: '✕ Cancelled' },
+    { value: 'all', label: `📋 ${t('orders.allOrders')}` },
+    { value: 'pending', label: `⏳ ${t('orders.pending')}` },
+    { value: 'active', label: `⚙ ${t('orders.activeOrders')}` },
+    { value: 'delivered', label: `✓ ${t('orders.delivered')}` },
+    { value: 'cancelled', label: `✕ ${t('orders.cancelled')}` },
   ];
 
   if (isLoading) {
@@ -90,7 +92,7 @@ export default function OrdersPage() {
         {/* Enhanced Header */}
         <div className="animate-fadeInUp">
           <p className="mt-2 text-sm font-medium text-gray-800">
-            Track and manage all your medicine orders in one place
+            {t('orders.trackManage')}
           </p>
         </div>
 
@@ -118,10 +120,10 @@ export default function OrdersPage() {
         {orders.length === 0 ? (
           <EmptyState
             icon={Package}
-            title="No orders found"
-            message="You haven't placed any orders yet. Browse our medicine catalog to get started."
+            title={t('orders.noOrders')}
+            message={t('orders.noOrdersDesc')}
             action={{
-              label: '🏥 Browse Medicines',
+              label: `🏥 ${t('orders.browseMedicines')}`,
               onClick: () => navigate('/medicines'),
             }}
           />
@@ -148,7 +150,9 @@ export default function OrdersPage() {
                             <Package className="h-5 w-5 text-brand.green font-bold" />
                           </div>
                           <div>
-                            <p className="font-bold text-gray-900">Order #{order._id?.slice(-8) || order.id}</p>
+                            <p className="font-bold text-gray-900">
+                              {t('orders.orderNum')}{order._id?.slice(-8) || order.id}
+                            </p>
                             <p className="text-xs text-gray-800 flex items-center gap-1 mt-0.5 font-medium">
                               <Calendar className="h-3 w-3" />
                               {formatDate(order.createdAt || order.date)}
@@ -185,11 +189,11 @@ export default function OrdersPage() {
                               </div>
                               <div className="flex-1 min-w-0">
                                 <p className="font-bold text-gray-900 truncate">
-                                  {firstItem?.medicine?.name || firstItem?.medicineName || '💊 Medicine'}
+                                  {firstItem?.medicine?.name || firstItem?.medicineName || `💊 ${t('orders.medicineFallback')}`}
                                 </p>
                                 {remainingCount > 0 && (
                                   <p className="text-sm font-bold text-gray-800 mt-0.5">
-                                    + {remainingCount} more item{remainingCount > 1 ? 's' : ''}
+                                    {t('orders.moreItems', { count: remainingCount })}
                                   </p>
                                 )}
                               </div>
@@ -199,11 +203,11 @@ export default function OrdersPage() {
                           {/* Summary Info */}
                           <div className="grid grid-cols-2 gap-3">
                             <div className="rounded-lg bg-white/60 p-2.5 border border-white/50">
-                              <p className="text-xs font-bold text-gray-800 uppercase">Items</p>
+                              <p className="text-xs font-bold text-gray-800 uppercase">{t('orders.items')}</p>
                               <p className="text-lg font-bold text-gray-900 mt-1">{order.items?.length || 0}</p>
                             </div>
                             <div className="rounded-lg bg-white/60 p-2.5 border border-white/50">
-                              <p className="text-xs font-bold text-gray-800 uppercase">Total Amount</p>
+                              <p className="text-xs font-bold text-gray-800 uppercase">{t('orders.totalAmount')}</p>
                               <p className="text-lg font-bold text-green-700 mt-1">
                                 {formatCurrency(order.totalAmount || order.total)}
                               </p>
@@ -218,7 +222,7 @@ export default function OrdersPage() {
                             className="bg-gradient-to-r from-brand.green to-brand.greenDark hover:from-brand.greenDark hover:to-brand.green text-gray-900 font-bold shadow-md whitespace-nowrap"
                             size="sm"
                           >
-                            View Details
+                            {t('orders.viewDetails')}
                             <ChevronRight className="ml-1 h-4 w-4" />
                           </Button>
                           {(order.invoiceUrl || order.status === 'payment_successful' || order.status === 'dispatched' || order.status === 'delivered') && (
@@ -229,7 +233,7 @@ export default function OrdersPage() {
                               size="sm"
                             >
                               <FileText className="mr-1 h-4 w-4" />
-                              View Invoice
+                              {t('orders.viewInvoice')}
                             </Button>
                           )}
                         </div>

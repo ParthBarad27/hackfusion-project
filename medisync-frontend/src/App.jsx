@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { MainLayout } from './components/layout/MainLayout';
 import { DashboardLayout } from './components/layout/DashboardLayout';
+import { AnimatedBackground } from './components/layout/AnimatedBackground';
 import { ChatbotWidget } from './components/layout/ChatbotWidget';
 import { ProtectedRoute } from './components/auth/ProtectedRoute';
 import { Spinner } from './components/ui';
@@ -134,6 +135,7 @@ function App() {
         </div>
       }
     >
+      <AnimatedBackground />
       <Routes>
         {/* Home page - redirect to login if not logged in */}
         <Route

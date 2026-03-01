@@ -23,7 +23,7 @@ export const chatService = {
    * Calls onDone(fullText) when complete.
    * Calls onError(msg) on rate-limit or network failure.
    */
-  streamMessage: ({ sessionId, message, onDelta, onDone, onError }) => {
+  streamMessage: ({ sessionId, message, language, onDelta, onDone, onError }) => {
     const token = window.localStorage.getItem('accessToken');
     const url = `${API_BASE}/chat/stream`;
 
@@ -34,7 +34,7 @@ export const chatService = {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       credentials: 'include',
-      body: JSON.stringify({ sessionId, message }),
+      body: JSON.stringify({ sessionId, message, language: language || 'en' }),
     })
       .then(async (res) => {
         if (!res.ok) {

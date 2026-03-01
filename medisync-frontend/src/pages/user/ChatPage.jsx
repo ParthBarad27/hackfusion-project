@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, Link } from 'react-router-dom';
 import {
@@ -67,6 +68,7 @@ const isOrderRelatedMessage = (message) => {
 };
 
 const MessageTypeRenderer = ({ message, onAction }) => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { role } = useAuthStore();
 
@@ -77,15 +79,15 @@ const MessageTypeRenderer = ({ message, onAction }) => {
           <div className="p-2 rounded-lg bg-gradient-to-br from-brand.green/20 to-brand.greenDark/20">
             <Pill className="h-5 w-5 text-brand.green" />
           </div>
-          <p className="font-bold text-gray-900">💊 Extracted Medicines</p>
+          <p className="font-bold text-gray-900">💊 {t('chat.extractedMedicines')}</p>
         </div>
         
         <Table
           columns={[
-            { key: 'name', label: 'Medicine' },
-            { key: 'quantity', label: 'Qty' },
-            { key: 'dosage', label: 'Dosage' },
-            { key: 'form', label: 'Form' },
+            { key: 'name', label: t('chat.medicineCol') },
+            { key: 'quantity', label: t('chat.qtyCol') },
+            { key: 'dosage', label: t('chat.dosageCol') },
+            { key: 'form', label: t('chat.formCol') },
           ]}
           data={message.data?.medicines || []}
         />
@@ -93,7 +95,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
         {message.data?.confidence && (
           <div className="rounded-lg bg-gradient-to-r from-green-50 to-green-100/50 p-3 border border-green-200/50">
             <div className="mb-2 flex justify-between text-sm">
-              <span className="font-bold text-gray-700">Confidence Score</span>
+              <span className="font-bold text-gray-700">{t('chat.confidenceScore')}</span>
               <span className="font-bold text-green-600">
                 {Math.round(message.data.confidence * 100)}%
               </span>
@@ -110,7 +112,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
         {message.data?.alternatives && (
           <div>
             <p className="mb-2 text-sm font-bold text-gray-700">
-              🔄 Available Alternatives:
+              🔄 {t('chat.availableAlternatives')}
             </p>
             <div className="flex flex-wrap gap-2">
               {message.data.alternatives.map((alt, idx) => (
@@ -128,7 +130,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
             className="flex-1 bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-gray-900 font-bold shadow-md"
             size="sm"
           >
-            ✓ Proceed to Safety
+            ✓ {t('chat.proceedToSafety')}
           </Button>
           <Button
             variant="outline"
@@ -136,7 +138,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
             onClick={() => onAction?.('modify')}
             className="border-gray-300"
           >
-            ✎ Modify
+            ✎ {t('chat.modify')}
           </Button>
           <Button
             variant="outline"
@@ -144,7 +146,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
             onClick={() => onAction?.('cancel')}
             className="border-red-300 text-red-600 hover:bg-red-50"
           >
-            ✕ Cancel
+            ✕ {t('chat.cancelOrder')}
           </Button>
         </div>
       </div>
@@ -168,7 +170,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
             <div className="p-2 rounded-lg bg-gradient-to-br from-blue-100 to-blue-200">
               <CheckCircle2 className="h-5 w-5 text-brand.blue" />
             </div>
-            <p className="font-bold text-gray-900">🔒 Safety Check Results</p>
+            <p className="font-bold text-gray-900">🔒 {t('chat.safetyCheckResults')}</p>
           </div>
           <Badge className={`${colorConfig.badge} border font-bold`}>
             {colorConfig.icon} {decision.replace('_', ' ')}
@@ -203,16 +205,16 @@ const MessageTypeRenderer = ({ message, onAction }) => {
 
         {decision === 'PENDING_PHARMACIST' && (
           <div className="rounded-lg bg-gradient-to-r from-yellow-50 to-yellow-100/50 p-3 border border-yellow-200/50">
-            <p className="text-sm font-bold text-yellow-900">⏳ Our pharmacist will review your order within 2-4 hours.</p>
+            <p className="text-sm font-bold text-yellow-900">⏳ {t('chat.pharmacistReview')}</p>
           </div>
         )}
 
         {decision === 'REJECTED' && message.data?.prescriptionRequired && (
           <div className="space-y-3 rounded-lg bg-gradient-to-r from-red-50 to-red-100/50 p-3 border border-red-200/50">
             <p className="text-sm font-bold text-red-700">
-              📝 Prescription required to proceed with this order.
+              📝 {t('chat.prescriptionRequired')}
             </p>
-            <FileUpload label="Upload Prescription" onFileSelect={() => {}} />
+            <FileUpload label={t('chat.uploadPrescription')} onFileSelect={() => {}} />
           </div>
         )}
       </div>
@@ -229,7 +231,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
             <div className="p-2 rounded-lg bg-gradient-to-br from-purple-100 to-pink-100">
               <Package className="h-5 w-5 text-purple-600" />
             </div>
-            <p className="font-bold text-gray-900">🛒 Order Summary</p>
+            <p className="font-bold text-gray-900">🛒 {t('chat.orderSummary')}</p>
           </div>
           <p className="text-xs text-gray-600 pl-11">
             Total Items: <span className="font-bold text-brand.blue">{items?.length || 0}</span>
@@ -260,22 +262,22 @@ const MessageTypeRenderer = ({ message, onAction }) => {
 
         {pricing && (
           <div className="rounded-lg bg-gradient-to-r from-blue-50 to-blue-100/50 p-3 border border-blue-200/50 space-y-2">
-            <p className="text-xs font-bold text-blue-900 uppercase tracking-wider">Pricing Breakdown</p>
+            <p className="text-xs font-bold text-blue-900 uppercase tracking-wider">{t('chat.pricingBreakdown')}</p>
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between">
-                <span className="text-gray-700">Subtotal</span>
+                <span className="text-gray-700">{t('chat.subtotal')}</span>
                 <span className="font-bold text-gray-900">₹{pricing.subtotal}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-700">GST (12%)</span>
+                <span className="text-gray-700">{t('chat.gst')}</span>
                 <span className="font-bold text-gray-900">₹{pricing.gst}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-gray-700">Delivery</span>
+                <span className="text-gray-700">{t('chat.delivery')}</span>
                 <span className="font-bold text-gray-900">₹{pricing.delivery}</span>
               </div>
               <div className="flex justify-between border-t border-blue-200/50 pt-2 font-bold text-lg">
-                <span className="text-blue-900">Total</span>
+                <span className="text-blue-900">{t('chat.total')}</span>
                 <span className="text-black">₹{pricing.total}</span>
               </div>
             </div>
@@ -316,7 +318,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
             onClick={() => navigate(`/payments/${orderId}`)}
             className="bg-gradient-to-r from-brand.green to-brand.greenDark hover:from-brand.greenDark hover:to-brand.green text-gray-900 font-bold shadow-md"
           >
-            💳 Proceed to Payment
+            💳 {t('chat.proceedToPayment')}
           </Button>
         )}
       </div>
@@ -328,7 +330,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
       <div className="mt-3 space-y-3">
         <p className="text-sm text-gray-900 font-medium">{message.response || message.content}</p>
         <div className="rounded-lg border border-orange-200 bg-gradient-to-r from-orange-50 to-orange-100/50 p-3">
-          <FileUpload label="📸 Upload prescription" onFileSelect={() => {}} />
+          <FileUpload label={'📸 ' + t('chat.uploadPrescription')} onFileSelect={() => {}} />
         </div>
       </div>
     );
@@ -398,21 +400,158 @@ const MessageTypeRenderer = ({ message, onAction }) => {
 
         {/* Disclaimer */}
         <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 mt-2">
-          <p className="text-xs text-amber-800 font-medium">⚠️ AI analysis may contain errors. Always verify with your doctor or pharmacist.</p>
+          <p className="text-xs text-amber-800 font-medium">⚠️ {t('chat.aiDisclaimer')}</p>
         </div>
       </div>
     );
   }
 
-  // Default text message
+  // ── Try to detect and render structured JSON responses ──────────────
+  const rawContent = message.response || message.content || '';
+
+  // Only attempt JSON parse on completed (non-streaming) assistant messages
+  if (!message.streaming && message.role === 'assistant') {
+    // Try to extract JSON from the content — it may be raw JSON, embedded in code blocks, or truncated
+    let jsonCandidate = rawContent.trim();
+
+    // Remove markdown code block wrapping if present
+    const codeBlockMatch = jsonCandidate.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if (codeBlockMatch) jsonCandidate = codeBlockMatch[1].trim();
+
+    // Only attempt if it looks like JSON
+    if (jsonCandidate.startsWith('{')) {
+      // Try to fix truncated JSON (LLM response cut off at 500 tokens)
+      let parsed = null;
+      try {
+        parsed = JSON.parse(jsonCandidate);
+      } catch (_) {
+        // Try closing open braces/brackets for truncated JSON
+        try {
+          let fixed = jsonCandidate;
+          // Remove trailing incomplete key/value
+          fixed = fixed.replace(/,\s*"[^"]*"?\s*:?\s*("?[^"]*)?$/, '');
+          fixed = fixed.replace(/,\s*\{[^}]*$/, '');
+          // Count unclosed brackets and braces
+          const openBraces = (fixed.match(/\{/g) || []).length - (fixed.match(/\}/g) || []).length;
+          const openBrackets = (fixed.match(/\[/g) || []).length - (fixed.match(/\]/g) || []).length;
+          fixed += ']'.repeat(Math.max(0, openBrackets)) + '}'.repeat(Math.max(0, openBraces));
+          parsed = JSON.parse(fixed);
+        } catch (_2) {
+          // Still failed — not valid JSON
+        }
+      }
+
+      if (parsed) {
+        // Medicine assessment / symptom consultation JSON
+        if (parsed.assessment || parsed.medicines || parsed.suggestions) {
+        const medicines = parsed.medicines || parsed.suggestions || [];
+        return (
+          <div className="mt-1 space-y-3 max-w-xl">
+            {/* Assessment */}
+            {parsed.assessment && (
+              <div className="rounded-xl border border-indigo-200 bg-gradient-to-r from-indigo-50 to-purple-50 p-4">
+                <div className="flex items-center gap-2 mb-2">
+                  <CheckCircle2 className="h-5 w-5 text-indigo-600" />
+                  <p className="font-bold text-indigo-800 text-sm">🩺 Assessment</p>
+                </div>
+                <p className="text-sm text-gray-700 leading-relaxed">{parsed.assessment}</p>
+              </div>
+            )}
+
+            {/* Medicines */}
+            {medicines.length > 0 && (
+              <div className="rounded-xl border border-green-200 bg-gradient-to-r from-green-50 to-emerald-50 p-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <Pill className="h-5 w-5 text-green-600" />
+                  <p className="font-bold text-green-800 text-sm">💊 Suggested Medicines ({medicines.length})</p>
+                </div>
+                <div className="space-y-3">
+                  {medicines.map((med, i) => (
+                    <div key={i} className="rounded-lg bg-white border border-green-100 p-3 shadow-sm">
+                      <div className="flex items-center justify-between mb-1">
+                        <p className="font-bold text-gray-900 text-sm">{i + 1}. {med.name || med.matchedName || 'Medicine'}</p>
+                        {med.price && (
+                          <span className="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">₹{med.price}</span>
+                        )}
+                        {med.form && (
+                          <span className="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium">{med.form}</span>
+                        )}
+                      </div>
+                      {med.dosage && <p className="text-xs text-gray-600">📏 <strong>Dosage:</strong> {med.dosage}</p>}
+                      {med.frequency && <p className="text-xs text-gray-600">⏰ <strong>Frequency:</strong> {med.frequency}</p>}
+                      {med.duration && <p className="text-xs text-gray-600">📅 <strong>Duration:</strong> {med.duration}</p>}
+                      {med.purpose && <p className="text-xs text-gray-600">💊 <strong>For:</strong> {med.purpose}</p>}
+                      {med.when_to_eat && <p className="text-xs text-gray-600">🍽️ <strong>When:</strong> {med.when_to_eat}</p>}
+                      {med.sideEffects && <p className="text-xs text-amber-600">⚠️ <strong>Side Effects:</strong> {med.sideEffects}</p>}
+                      {med.warnings && <p className="text-xs text-red-600">🚨 <strong>Warnings:</strong> {med.warnings}</p>}
+                      {med.notes && <p className="text-xs text-gray-500 mt-1 italic">{med.notes}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* General Advice */}
+            {parsed.generalAdvice && (
+              <div className="rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50 to-cyan-50 p-4">
+                <div className="flex items-center gap-2 mb-2">
+                  <Package className="h-4 w-4 text-blue-600" />
+                  <p className="font-bold text-blue-800 text-sm">💡 General Advice</p>
+                </div>
+                <p className="text-sm text-gray-700">{parsed.generalAdvice}</p>
+              </div>
+            )}
+
+            {/* When to see doctor */}
+            {parsed.whenToSeeDoctor && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                <p className="text-xs text-amber-800">⚠️ <strong>See a doctor if:</strong> {parsed.whenToSeeDoctor}</p>
+              </div>
+            )}
+
+            {/* Disclaimer */}
+            <div className="rounded-xl border border-gray-200 bg-gray-50 p-3">
+              <p className="text-xs text-gray-500">
+                ⚠️ <strong>Disclaimer:</strong> AI-generated suggestions are for informational purposes only. Always consult a qualified healthcare professional before taking any medicine.
+              </p>
+            </div>
+          </div>
+        );
+      }
+      }
+    }
+  }
+
+  // ── Default text message (with markdown-like formatting) ──────────────
   return (
     <div>
-      <p className="text-sm leading-relaxed text-gray-900">
-        {message.response || message.content}
-        {message.streaming && (
-          <span className="inline-block w-1.5 h-3.5 ml-0.5 align-middle bg-gray-500 rounded-sm animate-pulse" />
+      <div className="text-sm leading-relaxed text-gray-900">
+        {message.streaming ? (
+          <>
+            {rawContent}
+            <span className="inline-block w-1.5 h-3.5 ml-0.5 align-middle bg-gray-500 rounded-sm animate-pulse" />
+          </>
+        ) : (
+          <div className="prose prose-sm max-w-none">
+            {rawContent.split('\n').map((line, idx) => {
+              const trimmed = line.trim();
+              if (!trimmed) return <div key={idx} className="h-1" />;
+              // Bold + other markdown tokens
+              const parts = trimmed.split(/(\*\*[^*]+\*\*)/g);
+              return (
+                <p key={idx} className="mb-1 last:mb-0">
+                  {parts.map((part, pi) => {
+                    if (part.startsWith('**') && part.endsWith('**')) {
+                      return <strong key={pi} className="font-bold text-gray-900">{part.slice(2, -2)}</strong>;
+                    }
+                    return <span key={pi}>{part}</span>;
+                  })}
+                </p>
+              );
+            })}
+          </div>
         )}
-      </p>
+      </div>
       {message.traceId && (role === 'admin' || role === 'pharmacist') && (
         <Link
           to={`/admin/observability/${message.traceId}`}
@@ -426,6 +565,7 @@ const MessageTypeRenderer = ({ message, onAction }) => {
 };
 
 export default function ChatPage() {
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { role } = useAuthStore();
   const {
@@ -674,6 +814,7 @@ export default function ChatPage() {
     await chatService.streamMessage({
       sessionId,
       message: text,
+      language: i18n.language,
       onDelta: (token) => {
         setMessages((prev) =>
           prev.map((m) =>
@@ -1002,13 +1143,18 @@ export default function ChatPage() {
           doStreamMessage(activeSessionId, savedText);
         }
       } else {
-        respond('Would you like me to suggest medicines for your symptoms? Say "yes" or "no".');
+        // Don't keep repeating the prompt — auto-dismiss and pass through to normal flow
+        setShowSymptomPrompt(false);
+        setDetectedSymptomText('');
+        // Fall through to normal voice processing below instead of returning
       }
-      return;
+      if (showSymptomPromptRef.current) return; // only return if prompt is still active (yes/no handled above)
     }
 
     // ── SYMPTOM DETECTION (voice) ────────────────────────────────────
-    if (isSymptomRelated(transcript) && symptomStepRef.current === SYM.IDLE) {
+    // Only trigger when order flow is idle (GREETING step) to avoid interrupting active flows
+    const orderIsIdleForSymptom = currentStep === orderFlow.STEPS.GREETING || currentStep === 'greeting';
+    if (isSymptomRelated(transcript) && symptomStepRef.current === SYM.IDLE && orderIsIdleForSymptom) {
       setDetectedSymptomText(transcript);
       setShowSymptomPrompt(true);
       respond('I noticed you\'re describing symptoms. Would you like me to suggest medicines? Tap "Yes, Suggest Medicine" below.');
@@ -1697,7 +1843,7 @@ export default function ChatPage() {
 
     } catch (error) {
       console.error('Upload error:', error);
-      toast.error('Failed to upload prescription');
+      toast.error(t('chat.failedUpload'));
     } finally {
       setIsUploading(false);
       setIsLoading(false);
@@ -1751,7 +1897,7 @@ export default function ChatPage() {
                 onClick={handleNewChat}
                 className="border-blue-200 text-blue-700 hover:bg-blue-50"
               >
-                New Chat
+                {t('chat.newChat')}
               </Button>
               {messages.length > 0 && (
                 <Button
@@ -1783,7 +1929,7 @@ export default function ChatPage() {
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75" />
                   <span className="relative inline-flex rounded-full h-3 w-3 bg-white" />
                 </span>
-                🎤 Listening... speak now
+                🎤 {t('chat.listening')}
               </div>
             </div>
           )}
@@ -1854,7 +2000,7 @@ export default function ChatPage() {
               <div className="rounded-2xl border border-gray-200/50 bg-white/95 backdrop-blur px-5 py-3 shadow-md">
                 <div className="flex items-center gap-2">
                   <Spinner size="sm" />
-                  <span className="text-sm text-gray-600">AI is thinking...</span>
+                  <span className="text-sm text-gray-600">{t('chat.thinking')}</span>
                 </div>
               </div>
             </div>
@@ -2311,7 +2457,7 @@ export default function ChatPage() {
               onClick={() => handleSend()}
               disabled={(!input.trim() && !attachedImage) || isLoading || isPrescriptionProcessing}
             >
-              {attachedImage ? '📋 Analyze' : 'Send'}
+              {attachedImage ? '📋 Analyze' : t('chat.send')}
             </Button>
           </div>
         </div>
@@ -2421,12 +2567,12 @@ export default function ChatPage() {
           setIsUploadModalOpen(false);
           setUploadedFile(null);
         }}
-        title="📸 Upload Prescription"
+        title={'📸 ' + t('chat.uploadPrescription')}
       >
         <div className="space-y-4">
           <p className="text-gray-600">Upload an image or PDF of your prescription for AI analysis</p>
           <FileUpload
-            label="Select prescription image or PDF"
+            label={t('chat.selectImage')}
             accept="image/*,.pdf"
             onFileSelect={handleFileSelect}
           />
@@ -2446,7 +2592,7 @@ export default function ChatPage() {
                 onClick={() => setUploadedFile(null)}
                 className="text-xs font-bold text-red-600 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded"
               >
-                Remove
+                {t('chat.removeFile')}
               </button>
             </div>
           )}
@@ -2471,10 +2617,10 @@ export default function ChatPage() {
               {isUploading ? (
                 <div className="flex items-center gap-2">
                   <Spinner size="sm" />
-                  <span>Uploading...</span>
+                  <span>{t('chat.uploading')}</span>
                 </div>
               ) : (
-                'Upload & Analyze'
+                t('chat.upload')
               )}
             </Button>
           </div>

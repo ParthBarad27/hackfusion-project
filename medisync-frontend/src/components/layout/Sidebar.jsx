@@ -22,62 +22,64 @@ import {
 import { NavLink } from 'react-router-dom';
 import { useState } from 'react';
 import clsx from 'clsx';
+import { useTranslation } from 'react-i18next';
 
 export const PHARMACIST_MENU = [
-  { label: 'Dashboard', icon: LayoutDashboard, path: '/pharmacist' },
+  { label: 'sidebar.dashboard', icon: LayoutDashboard, path: '/pharmacist' },
   {
-    label: 'Pending Orders',
+    label: 'sidebar.pendingOrders',
     icon: Clock,
     path: '/pharmacist/orders/pending',
     badgeKey: 'pendingOrders',
   },
   {
-    label: 'Order History',
+    label: 'sidebar.orderHistory',
     icon: Clock,
     path: '/pharmacist/orders/history',
   },
   {
-    label: 'Prescriptions',
+    label: 'sidebar.prescriptions',
     icon: FileText,
     path: '/pharmacist/prescriptions',
     badgeKey: 'prescriptions',
   },
-  { label: 'Inventory', icon: Package, path: '/pharmacist/inventory' },
+  { label: 'sidebar.inventory', icon: Package, path: '/pharmacist/inventory' },
   {
-    label: 'Low Stock',
+    label: 'sidebar.lowStock',
     icon: AlertTriangle,
     path: '/pharmacist/inventory/low-stock',
     badgeKey: 'lowStock',
   },
   {
-    label: 'Notifications',
+    label: 'sidebar.notifications',
     icon: Bell,
     path: '/pharmacist/notifications',
     badgeKey: 'notifications',
   },
   {
-    label: 'AI Assistant',
+    label: 'sidebar.aiAssistant',
     icon: Bot,
     path: '/pharmacist/chat',
   },
 ];
 
 export const ADMIN_MENU = [
-  { label: 'Dashboard', icon: LayoutDashboard, path: '/admin' },
-  { label: 'Data Dashboard', icon: Database, path: '/admin/data' },
-  { label: 'Users', icon: Users, path: '/admin/users' },
-  { label: 'Pharmacists', icon: UserCheck, path: '/admin/pharmacists' },
-  { label: 'Medicines', icon: Pill, path: '/admin/medicines' },
-  { label: 'Orders', icon: ShoppingCart, path: '/admin/orders' },
-  { label: 'Analytics', icon: BarChart3, path: '/admin/analytics' },
-  { label: 'Config & Flags', icon: Settings, path: '/admin/config' },
-  { label: 'Notifications', icon: Bell, path: '/admin/notifications' },
-  { label: 'Observability', icon: Eye, path: '/admin/observability' },
-  { label: 'Health Status', icon: Heart, path: '/admin/health' },
-  { label: 'Agent Workflow', icon: Network, path: '/langfuse-langchain' },
+  { label: 'sidebar.dashboard', icon: LayoutDashboard, path: '/admin' },
+  { label: 'sidebar.dataDashboard', icon: Database, path: '/admin/data' },
+  { label: 'sidebar.users', icon: Users, path: '/admin/users' },
+  { label: 'sidebar.pharmacists', icon: UserCheck, path: '/admin/pharmacists' },
+  { label: 'sidebar.medicines', icon: Pill, path: '/admin/medicines' },
+  { label: 'sidebar.orders', icon: ShoppingCart, path: '/admin/orders' },
+  { label: 'sidebar.analytics', icon: BarChart3, path: '/admin/analytics' },
+  { label: 'sidebar.configFlags', icon: Settings, path: '/admin/config' },
+  { label: 'sidebar.notifications', icon: Bell, path: '/admin/notifications' },
+  { label: 'sidebar.observability', icon: Eye, path: '/admin/observability' },
+  { label: 'sidebar.healthStatus', icon: Heart, path: '/admin/health' },
+  { label: 'sidebar.agentWorkflow', icon: Network, path: '/langfuse-langchain' },
 ];
 
 export function Sidebar({ menu, collapsedDefault = true }) {
+  const { t } = useTranslation();
   // pinned = user manually locked it open; hovered = mouse is over sidebar
   const [pinned, setPinned] = useState(!collapsedDefault);
   const [hovered, setHovered] = useState(false);
@@ -108,7 +110,7 @@ export function Sidebar({ menu, collapsedDefault = true }) {
             <Pill className="h-4 w-4 text-[#0c45b3]" />
           </div>
           <span className="whitespace-nowrap text-sm font-semibold text-[#0c45b3]">
-            Dashboard
+            {t('sidebar.dashboard')}
           </span>
         </div>
 
@@ -133,7 +135,7 @@ export function Sidebar({ menu, collapsedDefault = true }) {
             <NavLink
               key={item.path}
               to={item.path}
-              title={!expanded ? item.label : undefined}
+              title={!expanded ? t(item.label) : undefined}
               className={({ isActive }) =>
                 clsx(
                   'flex items-center gap-3 rounded-lg px-2 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900',
@@ -148,7 +150,7 @@ export function Sidebar({ menu, collapsedDefault = true }) {
                   expanded ? 'opacity-100 max-w-[160px]' : 'opacity-0 max-w-0 overflow-hidden',
                 )}
               >
-                {item.label}
+                {t(item.label)}
               </span>
             </NavLink>
           );

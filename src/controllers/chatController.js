@@ -564,7 +564,7 @@ const escalateToHuman = async (req, res) => {
  *   data: {"type":"error","message":"..."}\n\n
  */
 const sendMessageStream = async (req, res) => {
-  const { sessionId, message } = req.body;
+  const { sessionId, message, language } = req.body;
   const userId = req.user.id;
 
   if (!sessionId || !message) {
@@ -605,6 +605,12 @@ const sendMessageStream = async (req, res) => {
     // Build contextual system prompt (same as conversationAgent — RAG context injection)
     // groqApproch.md: RAG keeps prompt tokens small (only relevant context, not full DB)
     let systemPrompt = conversationAgent.systemPrompt;
+
+    // Multilingual: instruct LLM to respond in the user's chosen language
+    const LANG_MAP = { hi: 'Hindi (हिन्दी)', mr: 'Marathi (मराठी)', en: 'English' };
+    const responseLang = LANG_MAP[language] || LANG_MAP.en;
+    systemPrompt += `\n\nIMPORTANT: Always respond in ${responseLang}. All your replies, greetings, questions, confirmations, and instructions must be in ${responseLang}.`;
+
     try {
       const websiteContext = await websiteContextService.getWebsiteContext(userId);
       systemPrompt += websiteContext;

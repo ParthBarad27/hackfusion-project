@@ -5,9 +5,9 @@ import { initReactI18next } from 'react-i18next';
 // This guarantees translations are available on the very first render.
 import en from './locales/en.json';
 import hi from './locales/hi.json';
-import de from './locales/de.json';
+import mr from './locales/mr.json';
 
-const SUPPORTED_LANGS = ['en', 'hi', 'de'];
+const SUPPORTED_LANGS = ['en', 'hi', 'mr'];
 
 // Read persisted language — fall back to English
 const savedLang = localStorage.getItem('klugmed-language');
@@ -27,7 +27,7 @@ i18n
     resources: {
       en: { translation: en },
       hi: { translation: hi },
-      de: { translation: de },
+      mr: { translation: mr },
     },
     interpolation: {
       escapeValue: false,

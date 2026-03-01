@@ -376,8 +376,8 @@ export function ChatbotWidget() {
             className="h-8 w-8 rounded-full object-cover"
           />
           <div>
-            <p className="text-sm font-semibold text-white">KlugMed Support</p>
-            <p className="text-xs text-white/75">Platform help & order tracking</p>
+            <p className="text-sm font-semibold text-white">{t('chatbot.title')}</p>
+            <p className="text-xs text-white/75">{t('chatbot.subtitle')}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -394,7 +394,7 @@ export function ChatbotWidget() {
             type="button"
             onClick={() => toggleChat()}
             className="inline-flex items-center justify-center h-8 w-8 rounded-lg bg-gradient-to-r from-red-400 to-red-500 hover:from-red-500 hover:to-red-600 text-white font-semibold shadow-sm hover:shadow-md transition-all transform hover:scale-105"
-            title="Close chat"
+            title={t('chatbot.closeChat')}
           >
             <X className="h-4 w-4" />
           </button>
@@ -459,30 +459,30 @@ export function ChatbotWidget() {
           <button
             type="button"
             className="rounded-full bg-gray-800 px-2 py-1 text-gray-300 hover:bg-gray-700"
-            onClick={() => setInput('I have a problem with the website')}
+            onClick={() => setInput(t('chatbot.platformIssuePrompt'))}
           >
-            🛠️ Platform Issue
+            🛠️ {t('chatbot.platformIssue')}
           </button>
           <button
             type="button"
             className="rounded-full bg-gray-800 px-2 py-1 text-gray-300 hover:bg-gray-700"
-            onClick={() => setInput('How do I track my order?')}
+            onClick={() => setInput(t('chatbot.trackOrderPrompt'))}
           >
-            📦 Track Order
+            📦 {t('chatbot.trackOrder')}
           </button>
           <button
             type="button"
             className="rounded-full bg-gray-800 px-2 py-1 text-gray-300 hover:bg-gray-700"
-            onClick={() => setInput('I need help with my account')}
+            onClick={() => setInput(t('chatbot.accountHelpPrompt'))}
           >
-            👤 Account Help
+            👤 {t('chatbot.accountHelp')}
           </button>
           <button
             type="button"
             className="rounded-full bg-gray-800 px-2 py-1 text-gray-300 hover:bg-gray-700"
-            onClick={() => setInput('I have a question about my payment')}
+            onClick={() => setInput(t('chatbot.paymentIssuePrompt'))}
           >
-            💳 Payment Issue
+            💳 {t('chatbot.paymentIssue')}
           </button>
         </div>
         <div className="flex items-center gap-2 rounded-full border border-gray-700 bg-gray-800 px-3 py-1.5">
@@ -557,7 +557,7 @@ export function ChatbotWidget() {
                       setSelectedImage(null);
                     }}
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </Button>
                 </div>
               </div>
@@ -573,11 +573,11 @@ export function ChatbotWidget() {
           setIsUploadModalOpen(false);
           setUploadedFile(null);
         }}
-        title="Upload Prescription"
+        title={t('chat.uploadPrescription')}
       >
         <div className="space-y-4">
           <FileUpload
-            label="Select prescription image or PDF"
+            label={t('chat.selectImage')}
             accept="image/*,.pdf"
             onFileSelect={handleFileSelect}
           />
@@ -589,7 +589,7 @@ export function ChatbotWidget() {
                 onClick={() => setUploadedFile(null)}
                 className="text-xs text-red-600 hover:text-red-700"
               >
-                Remove
+                {t('chat.removeFile')}
               </button>
             </div>
           )}
@@ -601,7 +601,7 @@ export function ChatbotWidget() {
                 setUploadedFile(null);
               }}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="primary"
@@ -612,10 +612,10 @@ export function ChatbotWidget() {
               {isUploading ? (
                 <div className="flex items-center gap-2">
                   <Spinner size="sm" />
-                  <span>Uploading...</span>
+                  <span>{t('chat.uploading')}</span>
                 </div>
               ) : (
-                'Upload'
+                t('chat.upload')
               )}
             </Button>
           </div>

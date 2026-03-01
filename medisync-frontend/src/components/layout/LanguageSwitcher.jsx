@@ -5,7 +5,7 @@ import { Globe } from 'lucide-react';
 const LANGUAGES = [
   { code: 'en', label: 'EN', full: 'English', flag: '🇬🇧' },
   { code: 'hi', label: 'HI', full: 'हिन्दी', flag: '🇮🇳' },
-  { code: 'de', label: 'DE', full: 'Deutsch', flag: '🇩🇪' },
+  { code: 'mr', label: 'MR', full: 'मराठी', flag: '🇮🇳' },
 ];
 
 export function LanguageSwitcher() {

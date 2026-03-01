@@ -10,17 +10,17 @@ import { Button, Input } from '../../components/ui';
 import useAuthStore from '../../stores/authStore';
 import { authService } from '../../services/auth.service';
 
-const loginSchema = z.object({
-  email: z.string().email('Enter a valid email'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
-});
-
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useTranslation();
   const { setAuth, isLoggedIn, role } = useAuthStore();
   const [formError, setFormError] = useState('');
+
+  const loginSchema = useMemo(() => z.object({
+    email: z.string().email(t('auth.validEmail')),
+    password: z.string().min(8, t('auth.passwordMin')),
+  }), [t]);
 
   // Redirect if already logged in
   useEffect(() => {
@@ -58,7 +58,7 @@ export default function LoginPage() {
       const result = await authService.signin(values);
       setAuth(result.user, result.accessToken, result.role, result.refreshToken);
 
-      toast.success('Welcome back to KlugMed.');
+      toast.success(t('auth.welcomeBack'));
 
       if (redirectPath) {
         navigate(redirectPath, { replace: true });
@@ -75,7 +75,7 @@ export default function LoginPage() {
     } catch (error) {
       const message =
         error?.response?.data?.message ||
-        'Unable to sign in. Please check your details.';
+        t('auth.unableSignIn');
       toast.error(message);
       setFormError(message);
     }
@@ -108,7 +108,7 @@ export default function LoginPage() {
               <Input
                 name="email"
                 type="email"
-                placeholder="you@example.com"
+                placeholder={t('auth.emailPlaceholder')}
                 icon={Mail}
                 register={register}
                 error={errors.email?.message}

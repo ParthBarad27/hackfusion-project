@@ -22,7 +22,7 @@ export default function CartPage() {
 
   const handleCheckout = () => {
     if (items.length === 0) {
-      toast.error('Cart is empty');
+      toast.error(t('cart.cartEmpty'));
       return;
     }
     navigate('/checkout');
@@ -63,7 +63,7 @@ export default function CartPage() {
             <p className="text-lg text-gray-700">
               {items.length === 0
                 ? t('cart.empty')
-                : `${items.length} ${items.length !== 1 ? 'items' : 'item'}`}
+                : `${items.length} ${items.length !== 1 ? t('cart.items') : t('cart.item')}`}
             </p>
           </div>
         </div>
@@ -119,7 +119,7 @@ export default function CartPage() {
                             type="button"
                             onClick={() => {
                               removeItem(item._id || item.id);
-                              toast.success('Removed from cart');
+                              toast.success(t('cart.removedFromCart'));
                             }}
                             className="inline-flex items-center justify-center h-9 w-9 rounded-lg bg-gradient-to-r from-red-400 to-red-500 hover:from-red-500 hover:to-red-600 text-white font-semibold shadow-sm hover:shadow-md transition-all transform hover:scale-105"
                             title="Remove from cart"
@@ -188,7 +188,7 @@ export default function CartPage() {
                         {t('cart.orderSummary', 'Order Summary')}
                       </h2>
                       <p className="text-sm text-gray-600 mt-1">
-                        Total Items: <span className="font-bold text-brand.blue">{items.reduce((sum, item) => sum + item.quantity, 0)}</span>
+                        {t('cart.totalItems')} <span className="font-bold text-brand.blue">{items.reduce((sum, item) => sum + item.quantity, 0)}</span>
                       </p>
                     </div>
                   </div>
@@ -208,12 +208,12 @@ export default function CartPage() {
                       <Truck className="h-4 w-4 text-brand.green" />
                       <span className="text-gray-700 font-medium">{t('cart.shipping', 'Shipping')}</span>
                     </div>
-                    <span className="font-bold text-brand.green">FREE</span>
+                    <span className="font-bold text-brand.green">{t('cart.free')}</span>
                   </div>
 
                   {/* Tax */}
                   <div className="flex justify-between items-center">
-                    <span className="text-gray-700 font-medium">Tax (5%)</span>
+                    <span className="text-gray-700 font-medium">{t('cart.tax')}</span>
                     <span className="font-bold text-gray-900">₹{(total * 0.05).toFixed(2)}</span>
                   </div>
 
@@ -223,9 +223,9 @@ export default function CartPage() {
                   {/* Total */}
                   <div className="bg-gradient-to-r from-brand.green/20 to-brand.blue/20 rounded-xl p-4 border border-brand.green/30">
                     <div className="flex justify-between items-end">
-                      <span className="text-gray-700 font-bold">Total Amount</span>
+                      <span className="text-gray-700 font-bold">{t('cart.totalAmount')}</span>
                       <div className="text-right">
-                        <p className="text-sm text-gray-600 mb-1">Final Price</p>
+                        <p className="text-sm text-gray-600 mb-1">{t('cart.finalPrice')}</p>
                         <p className="text-3xl font-black text-gray-900">
                           ₹{(total * 1.05).toFixed(2)}
                         </p>
@@ -236,7 +236,7 @@ export default function CartPage() {
                   {/* Security Badge */}
                   <div className="flex items-center gap-2 justify-center p-3 rounded-lg bg-blue-50/50 border border-blue-100/50">
                     <Lock className="h-4 w-4 text-blue-600" />
-                    <span className="text-xs font-semibold text-blue-700">Secure Checkout</span>
+                    <span className="text-xs font-semibold text-blue-700">{t('cart.secureCheckout')}</span>
                   </div>
 
                   {/* Action Buttons */}
@@ -264,7 +264,7 @@ export default function CartPage() {
                       type="button"
                       onClick={() => {
                         clearCart();
-                        toast.success('Cart cleared');
+                        toast.success(t('cart.cartCleared'));
                       }}
                       className="w-full py-3 rounded-lg text-sm font-bold text-red-600 hover:bg-red-50 transition-colors border border-red-200/50"
                     >
