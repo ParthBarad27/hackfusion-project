@@ -100,5 +100,10 @@ export const chatService = {
 
   endSession: (sessionId) =>
     api.post(`/chat/session/${sessionId}/end`).then((res) => normalizeChatPayload(res.data)),
+
+  // Symptom consultation: symptoms + age + allergies → medicine suggestions
+  symptomSuggest: (symptoms, age, allergies) =>
+    api.post('/chat/symptom-suggest', { symptoms, age, allergies })
+      .then((res) => res.data?.data || res.data),
 };
 

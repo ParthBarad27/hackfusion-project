@@ -16,8 +16,25 @@ const {
   escalateToHuman,
   sendMessageStream
 } = require('../controllers/chatController');
+const { processSymptomConsultation } = require('../services/symptomConsultService');
 
 // Prompt 81: Chat Routes
+
+// ── Symptom Consultation (text-based medicine suggestion) ───────────
+// POST /api/v1/chat/symptom-suggest
+router.post('/symptom-suggest', protect, async (req, res) => {
+  try {
+    const { symptoms, age, allergies } = req.body;
+    if (!symptoms || !age) {
+      return res.status(400).json({ success: false, error: 'symptoms and age are required' });
+    }
+    const result = await processSymptomConsultation(symptoms, age, allergies || 'none');
+    return res.json({ success: true, data: result });
+  } catch (err) {
+    console.error('[SymptomConsult] Error:', err.message);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 // Start new chat session
 router.post('/start', protect, startChat);

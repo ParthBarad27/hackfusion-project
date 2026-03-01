@@ -10,6 +10,7 @@ const { httpLogger, requestLogger } = require('./src/middleware/requestLogger');
 const { apiLimiter } = require('./src/middleware/rateLimiter');
 const { errorHandler } = require('./src/middleware/errorHandler');
 const { setupSwagger } = require('./src/config/swagger');
+const { apiActivityTracker } = require('./src/middleware/apiActivityTracker');
 
 const app = express();
 
@@ -46,6 +47,9 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 // Request logging
 app.use(httpLogger);
 app.use(requestLogger);
+
+// API activity tracking (for live dashboard)
+app.use(apiActivityTracker);
 
 // Rate limiting (global)
 app.use('/api', apiLimiter);

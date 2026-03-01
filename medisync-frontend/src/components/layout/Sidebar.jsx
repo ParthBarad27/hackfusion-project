@@ -9,6 +9,7 @@ import {
   FileText,
   Heart,
   LayoutDashboard,
+  Network,
   Package,
   Pill,
   Pin,
@@ -73,6 +74,7 @@ export const ADMIN_MENU = [
   { label: 'Notifications', icon: Bell, path: '/admin/notifications' },
   { label: 'Observability', icon: Eye, path: '/admin/observability' },
   { label: 'Health Status', icon: Heart, path: '/admin/health' },
+  { label: 'Agent Workflow', icon: Network, path: '/langfuse-langchain' },
 ];
 
 export function Sidebar({ menu, collapsedDefault = true }) {

@@ -50,6 +50,9 @@ export function Footer() {
               <li>
                 <Link to="/endpoints/terminal-health" className="rounded px-2 py-1 hover:text-white hover:bg-white/10 transition-colors">Terminal Health</Link>
               </li>
+              <li>
+                <Link to="/langfuse-langchain" className="rounded px-2 py-1 hover:text-white hover:bg-white/10 transition-colors">Agent Workflow</Link>
+              </li>
             </ul>
           </div>
 

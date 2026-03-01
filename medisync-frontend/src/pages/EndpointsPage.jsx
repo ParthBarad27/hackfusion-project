@@ -204,6 +204,10 @@ const BACKEND_GROUPS = [
     endpoints: [
       { method: 'GET', path: '/api/v1/observability/logs', desc: 'Agent action logs (admin)', auth: true },
       { method: 'GET', path: '/api/v1/observability/stats', desc: 'System stats (admin)', auth: true },
+      { method: 'GET', path: '/api/v1/observability/traces', desc: 'Get all traces with filters', auth: true },
+      { method: 'GET', path: '/api/v1/observability/traces/:id', desc: 'Get specific trace by ID', auth: true },
+      { method: 'GET', path: '/api/v1/observability/sessions/:sessionId', desc: 'Get all traces for a session', auth: true },
+      { method: 'GET', path: '/api/v1/observability/agent-workflow', desc: 'Agent workflow topology & analytics', auth: true },
     ],
   },
   {
@@ -280,6 +284,7 @@ const FRONTEND_GROUPS = [
       { path: '/admin/observability', desc: 'Agent logs & observability', auth: true },
       { path: '/admin/health', desc: 'System health', auth: true },
       { path: '/admin/data', desc: 'Data dashboard', auth: true },
+      { path: '/langfuse-langchain', desc: 'LangChain + Langfuse agent workflow dashboard', auth: true },
     ],
   },
 ];
@@ -452,6 +457,10 @@ export default function EndpointsPage() {
           <a href="/endpoints/terminal-health" className="rounded-xl border border-gray-200 bg-white p-4 hover:border-blue-300 hover:bg-blue-50">
             <p className="text-sm font-semibold text-gray-900">Terminal Health</p>
             <p className="mt-1 text-xs text-gray-600">Live green/red status for local services and ports.</p>
+          </a>
+          <a href="/langfuse-langchain" className="rounded-xl border border-gray-200 bg-white p-4 hover:border-purple-300 hover:bg-purple-50">
+            <p className="text-sm font-semibold text-gray-900">Agent Workflow Dashboard</p>
+            <p className="mt-1 text-xs text-gray-600">LangChain + Langfuse observability, infrastructure & agent topology.</p>
           </a>
         </div>
 

@@ -108,14 +108,36 @@ export default function HomePage() {
           <div className="flex items-center justify-center">
             {/* Centered Content */}
             <div data-animate className="text-center animate-fadeInUp space-y-6 max-w-3xl">
-              <h1 className="text-5xl lg:text-6xl font-black leading-tight text-black" style={{ fontFamily: '"Inter", "Poppins", system-ui, -apple-system, sans-serif', fontWeight: 900, letterSpacing: '-0.02em' }}>
-                {t('home.heroTitle')}
-              </h1>
-              
-              <p className="text-base text-black max-w-2xl mx-auto leading-relaxed">
-                {t('home.heroSubtitle')}
-              </p>
-              
+
+              {/* ──── Glassmorphism title background (isolated, no existing elements changed) ──── */}
+              <div className="relative rounded-3xl overflow-hidden px-6 py-10 sm:px-10 sm:py-12">
+                {/* Gradient illustration blobs — heavily blurred */}
+                <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
+                  <div className="absolute -top-24 -left-24 w-72 h-72 rounded-full opacity-45" style={{ background: 'radial-gradient(circle, #2563eb, transparent 70%)', filter: 'blur(55px)' }} />
+                  <div className="absolute -bottom-20 -right-20 w-80 h-80 rounded-full opacity-40" style={{ background: 'radial-gradient(circle, #10b981, transparent 70%)', filter: 'blur(55px)' }} />
+                  <div className="absolute top-1/4 right-1/4 w-56 h-56 rounded-full opacity-25" style={{ background: 'radial-gradient(circle, #1e40af, transparent 70%)', filter: 'blur(65px)' }} />
+                  <div className="absolute bottom-1/4 left-1/5 w-48 h-48 rounded-full opacity-20" style={{ background: 'radial-gradient(circle, #059669, transparent 70%)', filter: 'blur(60px)' }} />
+                </div>
+                {/* Semi-transparent white overlay for readability */}
+                <div className="absolute inset-0 rounded-3xl bg-white/65 backdrop-blur-xl" />
+                {/* Glass border + soft shadow */}
+                <div
+                  className="absolute inset-0 rounded-3xl border border-white/50 pointer-events-none"
+                  style={{ boxShadow: '0 8px 32px rgba(37,99,235,0.10), 0 2px 8px rgba(16,185,129,0.08), inset 0 1px 0 rgba(255,255,255,0.7)' }}
+                />
+                {/* Sharp title content — unchanged elements below */}
+                <div className="relative z-10 space-y-5">
+                  <h1 className="text-5xl lg:text-6xl font-black leading-tight text-black" style={{ fontFamily: '"Inter", "Poppins", system-ui, -apple-system, sans-serif', fontWeight: 900, letterSpacing: '-0.02em' }}>
+                    {t('home.heroTitle')}
+                  </h1>
+                  
+                  <p className="text-base text-black max-w-2xl mx-auto leading-relaxed">
+                    {t('home.heroSubtitle')}
+                  </p>
+                </div>
+              </div>
+              {/* ──── End glassmorphism title background ──── */}
+
               <div className="flex flex-wrap gap-4 justify-center pt-4">
                 <Button 
                   size="lg" 

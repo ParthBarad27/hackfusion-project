@@ -49,6 +49,15 @@ import {
   PostOrderActions,
   useOrderFlow,
 } from '../../components/chat/ChatOrderFlow';
+import {
+  isSymptomRelated,
+  SymptomPrompt,
+  AskAgePrompt,
+  AskAllergiesPrompt,
+  SymptomProcessing,
+  SymptomResults,
+  useSymptomFlow,
+} from '../../components/chat/ChatSymptomFlow';
 import { orderAutomationService } from '../../services/orderAutomation.service';
 
 const isOrderRelatedMessage = (message) => {
@@ -446,9 +455,15 @@ export default function ChatPage() {
 
   // ── Order Flow Hook ──────────────────────────────────────────────────
   const orderFlow = useOrderFlow();
+
+  // ── Symptom Consultation Flow Hook ────────────────────────────────────
+  const symptomFlow = useSymptomFlow();
+  const [showSymptomPrompt, setShowSymptomPrompt] = useState(false);
+  const [detectedSymptomText, setDetectedSymptomText] = useState('');
   const handleSendRef = useRef(null); // Ref to always hold latest handleSend
   const processVoiceRef = useRef(null); // Ref to always hold latest voice processor
   const isVoiceModeRef = useRef(false); // mirror of isVoiceMode for use in closures
+  const symptomStepRef = useRef('idle'); // mirror symptomStep for voice closure
   const voiceAddressStepRef = useRef(0); // which address field we're collecting
   const voiceAddressDataRef = useRef({}); // accumulated address data
   const voiceSearchResultsRef = useRef([]); // live search results (avoids stale closure)
@@ -708,6 +723,44 @@ export default function ChatPage() {
     const text = (overrideText ?? input).trim();
     if (!text) return;
 
+    // ── Intercept input when symptom flow is active ──────────────────
+    if (symptomFlow.symptomStep === symptomFlow.SYMPTOM_STEPS.ASK_AGE ||
+        symptomFlow.symptomStep === symptomFlow.SYMPTOM_STEPS.ASK_ALLERGIES) {
+      // Show user message in chat
+      setMessages((prev) => [...prev, {
+        id: Date.now(),
+        role: 'user',
+        content: text,
+        timestamp: new Date(),
+      }]);
+      setInput('');
+
+      const result = await symptomFlow.processSymptomInput(text);
+      if (result?.handled) {
+        if (result.botMessage) {
+          setMessages((prev) => [...prev, {
+            id: Date.now() + 1,
+            role: 'assistant',
+            content: result.botMessage,
+            timestamp: new Date(),
+          }]);
+        }
+        // If we got and are showing results, add a summary message
+        if (result.result?.success) {
+          const avCount = result.result.available?.length || 0;
+          const unCount = result.result.unavailable?.length || 0;
+          setMessages((prev) => [...prev, {
+            id: Date.now() + 2,
+            role: 'assistant',
+            content: `🩺 **Consultation Complete!** Found ${avCount} available and ${unCount} unavailable medicine(s). Review the suggestions below.`,
+            type: 'symptom_result_summary',
+            timestamp: new Date(),
+          }]);
+        }
+      }
+      return;
+    }
+
     // Check if message is order-related and user is not logged in
     const { isLoggedIn } = useAuthStore.getState();
     if (!isLoggedIn && isOrderRelatedMessage(text)) {
@@ -725,6 +778,16 @@ export default function ChatPage() {
     setMessages((prev) => [...prev, userMessage]);
     setInput('');
     setIsLoading(true);
+
+    // ── Detect symptom-related messages ──────────────────────────────
+    // Only trigger when no active order flow (GREETING = idle state) and no active symptom flow
+    const orderIsIdle = orderFlow.step === orderFlow.STEPS.GREETING || orderFlow.step === 'greeting';
+    if (isSymptomRelated(text) && symptomFlow.symptomStep === symptomFlow.SYMPTOM_STEPS.IDLE && orderIsIdle) {
+      setDetectedSymptomText(text);
+      setShowSymptomPrompt(true);
+      setIsLoading(false);
+      return;
+    }
 
     // Ensure session exists
     if (!activeSessionId) {
@@ -758,6 +821,11 @@ export default function ChatPage() {
   handleSendRef.current = handleSend;
   // Always keep isVoiceModeRef in sync
   isVoiceModeRef.current = isVoiceMode;
+  // Always keep symptomStepRef in sync so voice closure sees latest step
+  symptomStepRef.current = symptomFlow.symptomStep;
+  // Keep showSymptomPrompt accessible from closure
+  const showSymptomPromptRef = useRef(false);
+  showSymptomPromptRef.current = showSymptomPrompt;
 
   // ── Text-to-Speech helper ────────────────────────────────────────────
   const speakText = (text, onEnd) => {
@@ -769,15 +837,24 @@ export default function ChatPage() {
     const clean = text.replace(/[*_`#~]/g, '').replace(/\n+/g, '. ').trim().slice(0, 300);
     const utt = new SpeechSynthesisUtterance(clean);
     utt.rate = 1.05;
-    utt.onend = () => {
+    let ended = false;
+    const finish = () => {
+      if (ended) return;
+      ended = true;
       isSpeakingRef.current = false;
       if (onEnd) onEnd();
     };
-    utt.onerror = () => {
-      isSpeakingRef.current = false;
-      if (onEnd) onEnd();
-    };
+    utt.onend = finish;
+    utt.onerror = finish;
     window.speechSynthesis.speak(utt);
+    // Safety: Chrome sometimes never fires onend — force reset after generous timeout
+    const safetyMs = Math.max(clean.length * 80, 4000); // ~80ms per char, min 4s
+    setTimeout(() => {
+      if (!ended) {
+        console.warn('[speakText] safety timeout — forcing finish after', safetyMs, 'ms');
+        finish();
+      }
+    }, safetyMs);
   };
 
   const autoListen = () => {
@@ -819,8 +896,127 @@ export default function ChatPage() {
       timestamp: new Date(),
     }]);
 
-    // ── GREETING ────────────────────────────────────────────────────
-    if (currentStep === orderFlow.STEPS.GREETING) {
+    // ── SYMPTOM FLOW VOICE INTERCEPT ──────────────────────────────
+    // Use ref to get latest symptom step (avoids stale closure)
+    const symStep = symptomStepRef.current;
+    const SYM = symptomFlow.SYMPTOM_STEPS;
+
+    // Handle ASK_AGE step
+    if (symStep === SYM.ASK_AGE) {
+      const result = await symptomFlow.processSymptomInput(transcript);
+      if (result?.handled) {
+        if (result.botMessage) {
+          respond(result.botMessage);
+        } else {
+          respond('Got it. Now, do you have any allergies? Say "none" if you don\'t have any.');
+        }
+      }
+      return;
+    }
+
+    // Handle ASK_ALLERGIES step
+    if (symStep === SYM.ASK_ALLERGIES) {
+      addBotMsg('⏳ Analyzing your symptoms and finding the best medicines...');
+      const result = await symptomFlow.processSymptomInput(transcript);
+      if (result?.handled) {
+        if (result.botMessage) {
+          respond(result.botMessage);
+        } else if (result.result?.success) {
+          const avCount = result.result.available?.length || 0;
+          const unCount = result.result.unavailable?.length || 0;
+          if (avCount > 0) {
+            respond(`Consultation complete! Found ${avCount} available medicine${avCount > 1 ? 's' : ''} in our inventory${unCount > 0 ? ` and ${unCount} unavailable` : ''}. Say "add to cart" to add them all, or "skip" to dismiss.`);
+          } else {
+            respond(`Consultation complete, but no suggested medicines are in our inventory. Say "skip" to continue.`);
+          }
+        } else {
+          // result returned but no success — API might have failed silently
+          respond('Something went wrong analyzing symptoms. Please try again.');
+        }
+      }
+      return;
+    }
+
+    // Handle PROCESSING step — just tell user to wait
+    if (symStep === SYM.PROCESSING) {
+      respond('Still analyzing your symptoms. Please wait a moment...');
+      return;
+    }
+
+    // Handle SHOW_RESULTS step — allow "add to cart" or "skip" by voice
+    if (symStep === SYM.SHOW_RESULTS) {
+      if (/add|cart|order|yes|buy|proceed|confirm|ok|sure/.test(t)) {
+        const available = symptomFlow.consultResult?.available || [];
+        if (available.length > 0) {
+          const parseQty = (v) => { const n = typeof v === 'number' ? v : parseInt(String(v).match(/(\d+)/)?.[1] || '1', 10); return (!n || isNaN(n) || n < 1) ? 1 : n; };
+          const cartEntries = available.map((med) => ({
+            _id: med.medicineId,
+            name: med.matchedName,
+            price: Number(med.price) || 0,
+            form: med.form || 'tablet',
+            stockQuantity: med.stockQuantity,
+            genericName: med.genericName || '',
+            category: med.category || '',
+            quantity: parseQty(med.quantity),
+          }));
+          orderFlow.setCartItems((prev) => {
+            const merged = [...prev];
+            for (const item of cartEntries) {
+              const idx = merged.findIndex((m) => m._id?.toString() === item._id?.toString());
+              if (idx >= 0) {
+                merged[idx] = { ...merged[idx], quantity: merged[idx].quantity + item.quantity };
+              } else {
+                merged.push(item);
+              }
+            }
+            return merged;
+          });
+          orderFlow.setStep(orderFlow.STEPS.CART_REVIEW);
+          const cartTotal = available.reduce((s, m) => s + ((Number(m.price) || 0) * parseQty(m.quantity)), 0);
+          symptomFlow.resetSymptomFlow();
+          respond(`${available.length} medicine${available.length > 1 ? 's' : ''} added to cart! Subtotal ₹${cartTotal.toFixed(2)}. Say "checkout" to proceed, or "add more" to keep shopping.`);
+        } else {
+          respond('No available medicines to add. Say "skip" to dismiss.');
+        }
+      } else if (/skip|no|dismiss|cancel|close|never mind/.test(t)) {
+        symptomFlow.resetSymptomFlow();
+        respond('Okay, results dismissed. You can ask me anything else or say "order" to start shopping.');
+      } else {
+        respond('Say "add to cart" to order the suggested medicines, or "skip" to dismiss the results.');
+      }
+      return;
+    }
+
+    // ── SYMPTOM PROMPT CONFIRMATION (voice) ─────────────────────────
+    if (showSymptomPromptRef.current) {
+      if (/yes|yeah|sure|ok|suggest|confirm|go ahead|please/i.test(t)) {
+        setShowSymptomPrompt(false);
+        symptomFlow.startSymptomFlow(detectedSymptomText);
+        respond('Great! Let me help you find the right medicine. How old are you? Please tell me your age.');
+      } else if (/no|nah|cancel|skip|dismiss|don't|never mind/i.test(t)) {
+        setShowSymptomPrompt(false);
+        const savedText = detectedSymptomText;
+        setDetectedSymptomText('');
+        respond('No problem! Let me answer your question instead.');
+        if (activeSessionId) {
+          doStreamMessage(activeSessionId, savedText);
+        }
+      } else {
+        respond('Would you like me to suggest medicines for your symptoms? Say "yes" or "no".');
+      }
+      return;
+    }
+
+    // ── SYMPTOM DETECTION (voice) ────────────────────────────────────
+    if (isSymptomRelated(transcript) && symptomStepRef.current === SYM.IDLE) {
+      setDetectedSymptomText(transcript);
+      setShowSymptomPrompt(true);
+      respond('I noticed you\'re describing symptoms. Would you like me to suggest medicines? Tap "Yes, Suggest Medicine" below.');
+      return;
+    }
+
+    // ── GREETING (skip if symptom flow active) ────────────────────────
+    if (currentStep === orderFlow.STEPS.GREETING && symptomStepRef.current === SYM.IDLE && !showSymptomPromptRef.current) {
       if (/order|medicine|buy|purchase|shop/.test(t)) {
         const greetResult = await orderFlow.handleGreetingSelect('order');
         // Load featured meds then announce
@@ -1592,7 +1788,7 @@ export default function ChatPage() {
             </div>
           )}
 
-          {messages.length === 0 && !isListening && (
+          {messages.length === 0 && !isListening && symptomFlow.symptomStep === symptomFlow.SYMPTOM_STEPS.IDLE && !showSymptomPrompt && (
             <div className="flex h-full items-center justify-center">
               <div className="w-full max-w-lg">
                 <div className="text-center mb-6">
@@ -1664,8 +1860,134 @@ export default function ChatPage() {
             </div>
           )}
 
+          {/* ── Symptom Consultation Flow ──────────────────────────── */}
+          {showSymptomPrompt && (
+            <div className="flex items-start gap-3 animate-fadeInUp">
+              <div className="mt-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-indigo-500 shadow-lg">
+                <Pill className="h-5 w-5 text-white" />
+              </div>
+              <div className="max-w-2xl">
+                <SymptomPrompt
+                  detectedText={detectedSymptomText}
+                  onConfirm={() => {
+                    setShowSymptomPrompt(false);
+                    symptomFlow.startSymptomFlow(detectedSymptomText);
+                    setMessages((prev) => [...prev, {
+                      id: Date.now(),
+                      role: 'assistant',
+                      content: '🩺 Great! Let me help you find the right medicine. I need a few details first.',
+                      timestamp: new Date(),
+                    }]);
+                  }}
+                  onDismiss={() => {
+                    setShowSymptomPrompt(false);
+                    setDetectedSymptomText('');
+                    // Continue with normal streaming
+                    setIsLoading(true);
+                    if (activeSessionId) {
+                      doStreamMessage(activeSessionId, detectedSymptomText);
+                    }
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {symptomFlow.symptomStep === symptomFlow.SYMPTOM_STEPS.ASK_AGE && (
+            <div className="flex items-start gap-3 animate-fadeInUp">
+              <div className="mt-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-indigo-500 shadow-lg">
+                <Pill className="h-5 w-5 text-white" />
+              </div>
+              <div className="max-w-2xl">
+                <AskAgePrompt />
+              </div>
+            </div>
+          )}
+
+          {symptomFlow.symptomStep === symptomFlow.SYMPTOM_STEPS.ASK_ALLERGIES && (
+            <div className="flex items-start gap-3 animate-fadeInUp">
+              <div className="mt-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-indigo-500 shadow-lg">
+                <Pill className="h-5 w-5 text-white" />
+              </div>
+              <div className="max-w-2xl">
+                <AskAllergiesPrompt />
+              </div>
+            </div>
+          )}
+
+          {symptomFlow.symptomStep === symptomFlow.SYMPTOM_STEPS.PROCESSING && (
+            <div className="flex items-start gap-3 animate-fadeInUp">
+              <div className="mt-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-indigo-500 shadow-lg">
+                <Pill className="h-5 w-5 text-white" />
+              </div>
+              <div className="max-w-2xl">
+                <SymptomProcessing />
+              </div>
+            </div>
+          )}
+
+          {symptomFlow.symptomStep === symptomFlow.SYMPTOM_STEPS.SHOW_RESULTS && symptomFlow.consultResult && (
+            <div className="flex items-start gap-3 animate-fadeInUp">
+              <div className="mt-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple-400 to-indigo-500 shadow-lg">
+                <Pill className="h-5 w-5 text-white" />
+              </div>
+              <div className="max-w-2xl w-full">
+                <SymptomResults
+                  data={symptomFlow.consultResult}
+                  onAddToCart={() => {
+                    // Add available medicines to cart and start order flow
+                    const available = symptomFlow.consultResult.available || [];
+                    if (available.length > 0) {
+                      const parseQty = (v) => { const n = typeof v === 'number' ? v : parseInt(String(v).match(/(\d+)/)?.[1] || '1', 10); return (!n || isNaN(n) || n < 1) ? 1 : n; };
+                      const cartEntries = available.map((med) => ({
+                        _id: med.medicineId,
+                        name: med.matchedName,
+                        price: Number(med.price) || 0,
+                        form: med.form || 'tablet',
+                        stockQuantity: med.stockQuantity,
+                        genericName: med.genericName || '',
+                        category: med.category || '',
+                        quantity: parseQty(med.quantity),
+                      }));
+                      orderFlow.setCartItems((prev) => {
+                        const merged = [...prev];
+                        for (const item of cartEntries) {
+                          const idx = merged.findIndex((m) => m._id?.toString() === item._id?.toString());
+                          if (idx >= 0) {
+                            merged[idx] = { ...merged[idx], quantity: merged[idx].quantity + item.quantity };
+                          } else {
+                            merged.push(item);
+                          }
+                        }
+                        return merged;
+                      });
+                      orderFlow.setStep(orderFlow.STEPS.CART_REVIEW);
+                      const cartTotal = available.reduce((s, m) => s + ((Number(m.price) || 0) * parseQty(m.quantity)), 0);
+                      setMessages((prev) => [...prev, {
+                        id: Date.now(),
+                        role: 'assistant',
+                        content: `🛒 **${available.length} medicine(s) added to your cart!**\nSubtotal: ₹${cartTotal.toFixed(2)}\n\nClick **"Proceed to Checkout"** below or type "checkout" to continue with your order.`,
+                        timestamp: new Date(),
+                      }]);
+                    }
+                    symptomFlow.resetSymptomFlow();
+                  }}
+                  onDismiss={() => {
+                    symptomFlow.resetSymptomFlow();
+                    setMessages((prev) => [...prev, {
+                      id: Date.now(),
+                      role: 'assistant',
+                      content: 'No problem! Feel free to ask me anything else. 😊',
+                      timestamp: new Date(),
+                    }]);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* ── Interactive Order Flow ─────────────────────────────── */}
-          {orderFlow.step === orderFlow.STEPS.MEDICINE_SELECT && messages.length > 0 && (
+          {orderFlow.step === orderFlow.STEPS.MEDICINE_SELECT && messages.length > 0 && symptomFlow.symptomStep === symptomFlow.SYMPTOM_STEPS.IDLE && !showSymptomPrompt && (
             <div className="flex items-start gap-3 animate-fadeInUp">
               <div className="mt-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand.green to-brand.greenDark shadow-lg">
                 <Pill className="h-5 w-5 text-gray-900" />

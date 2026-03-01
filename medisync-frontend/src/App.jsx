@@ -112,6 +112,9 @@ const HealthPage = lazy(() => import('./pages/admin/HealthPage'));
 const DataDashboard = lazy(
   () => import('./pages/admin/DataDashboard'),
 );
+const LangfuseLangchainPage = lazy(
+  () => import('./pages/admin/LangfuseLangchainPage'),
+);
 
 const TestingPage = lazy(() => import('./pages/TestingPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
@@ -494,6 +497,7 @@ function App() {
             </ProtectedRoute>
           )}
         />
+        <Route path="/langfuse-langchain" element={<LangfuseLangchainPage />} />
 
         {/* Testing page - n8n webhook testing */}
         <Route
