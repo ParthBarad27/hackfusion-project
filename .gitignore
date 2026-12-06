@@ -4,6 +4,10 @@ package-lock.json
 yarn.lock
 
 # Environment variables
+.env
+.env.*
+!.env.example
+!.env.*.example
 
 # Logs
 logs
@@ -112,3 +116,12 @@ dist
 # Build files
 build/
 dist/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# User-uploaded files
+uploads/
