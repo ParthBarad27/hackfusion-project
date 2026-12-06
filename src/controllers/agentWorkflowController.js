@@ -93,7 +93,7 @@ const getAgentWorkflow = async (_req, res) => {
         label: 'User Input',
         type: 'entry',
         icon: 'user',
-        description: 'User sends text, voice, prescription image, or barcode',
+        description: 'User sends text, voice, or prescription image',
         status: 'always_on',
         category: 'input'
       },
@@ -150,17 +150,7 @@ const getAgentWorkflow = async (_req, res) => {
         status: geminiHealth.status === 'valid' ? 'healthy' : 'degraded',
         category: 'vision'
       },
-      {
-        id: 'barcode_scanner',
-        label: 'Barcode Scanner',
-        type: 'agent',
-        icon: 'barcode',
-        description: 'Scan barcode → look up medicine in DB or Claude fallback',
-        file: 'medisync-frontend/src/pages/BarcodeScannerPage.jsx',
-        fileFound: fileExists('medisync-frontend/src/pages/BarcodeScannerPage.jsx'),
-        status: fileExists('medisync-frontend/src/pages/BarcodeScannerPage.jsx') ? 'healthy' : 'degraded',
-        category: 'vision'
-      },
+
 
       // ─ Safety & Policy ─
       {
@@ -201,18 +191,7 @@ const getAgentWorkflow = async (_req, res) => {
         category: 'order'
       },
 
-      // ─ Notifications ─
-      {
-        id: 'notification_agent',
-        label: 'Notification Agent',
-        type: 'service',
-        icon: 'bell',
-        description: 'In-app, email, WhatsApp notifications; medication reminders',
-        file: 'src/services/notificationService.js',
-        fileFound: fileExists('src/services/notificationService.js'),
-        status: fileExists('src/services/notificationService.js') ? 'healthy' : 'degraded',
-        category: 'communication'
-      },
+
       {
         id: 'refill_agent',
         label: 'Proactive Refill Agent',
@@ -339,15 +318,7 @@ const getAgentWorkflow = async (_req, res) => {
         status: process.env.RAZORPAY_KEY_ID ? 'configured' : 'not_configured',
         category: 'payment'
       },
-      {
-        id: 'n8n',
-        label: 'n8n Workflows',
-        type: 'integration',
-        icon: 'workflow',
-        description: 'Automation workflows for order confirmation, refill, low-stock alerts',
-        status: process.env.N8N_WEBHOOK_URL ? 'configured' : 'not_configured',
-        category: 'automation'
-      }
+
     ];
 
     // ── Edges (connections between agents) ────────────────────────────
@@ -355,7 +326,7 @@ const getAgentWorkflow = async (_req, res) => {
       // User → Orchestrator
       { from: 'user_input', to: 'conversation_orchestrator', label: 'text / voice message', type: 'primary' },
       { from: 'user_input', to: 'prescription_ocr', label: 'prescription image', type: 'primary' },
-      { from: 'user_input', to: 'barcode_scanner', label: 'barcode scan', type: 'primary' },
+
       { from: 'user_input', to: 'symptom_consult', label: 'symptom description', type: 'primary' },
 
       // Voice pipeline
@@ -394,19 +365,15 @@ const getAgentWorkflow = async (_req, res) => {
       { from: 'order_agent', to: 'mongodb', label: 'create order', type: 'data' },
       { from: 'order_agent', to: 'inventory', label: 'update stock', type: 'data' },
       { from: 'order_agent', to: 'razorpay', label: 'payment initiation', type: 'integration' },
-      { from: 'order_agent', to: 'notification_agent', label: 'order confirmation', type: 'agent' },
 
-      // Notification channels
-      { from: 'notification_agent', to: 'whatsapp', label: 'WhatsApp alerts', type: 'integration' },
-      { from: 'notification_agent', to: 'n8n', label: 'automation workflows', type: 'integration' },
+
+
 
       // Inventory alerts
       { from: 'inventory', to: 'refill_agent', label: 'low stock trigger', type: 'agent' },
-      { from: 'refill_agent', to: 'notification_agent', label: 'refill reminder', type: 'agent' },
 
-      // Barcode → order
-      { from: 'barcode_scanner', to: 'mongodb', label: 'medicine lookup', type: 'data' },
-      { from: 'barcode_scanner', to: 'conversation_orchestrator', label: 'found medicine', type: 'agent' },
+
+
 
       // Observability
       { from: 'conversation_orchestrator', to: 'langfuse', label: 'trace', type: 'observability' },
@@ -442,10 +409,7 @@ const getAgentWorkflow = async (_req, res) => {
         label: 'WhatsApp Business',
         status: process.env.WHATSAPP_ACCESS_TOKEN ? 'configured' : 'not_configured'
       },
-      n8n: {
-        label: 'n8n Webhooks',
-        status: process.env.N8N_WEBHOOK_URL ? 'configured' : 'not_configured'
-      }
+
     };
 
     // ── Category summary ─────────────────────────────────────────────
@@ -471,7 +435,7 @@ const getAgentWorkflow = async (_req, res) => {
         id: 'order_pipeline',
         label: 'Medicine Order Pipeline',
         description: 'User → Orchestrator → Extraction → Safety → Order → Payment → Inventory',
-        steps: ['user_input', 'conversation_orchestrator', 'medicine_extraction', 'safety_agent', 'order_agent', 'razorpay', 'inventory', 'notification_agent'],
+        steps: ['user_input', 'conversation_orchestrator', 'medicine_extraction', 'safety_agent', 'order_agent', 'razorpay', 'inventory'],
         color: '#10b981'
       },
       {
@@ -499,7 +463,7 @@ const getAgentWorkflow = async (_req, res) => {
         id: 'refill_pipeline',
         label: 'Proactive Refill Pipeline',
         description: 'Cron Job → Predict Refill → Notify User → One-click Reorder',
-        steps: ['refill_agent', 'mongodb', 'notification_agent', 'whatsapp'],
+        steps: ['refill_agent', 'mongodb', 'whatsapp'],
         color: '#14b8a6'
       }
     ];

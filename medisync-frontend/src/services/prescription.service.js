@@ -9,6 +9,9 @@ export const prescriptionService = {
   analyze: (id) =>
     api.post(`/prescriptions/${id}/analyze`).then((res) => res.data?.data || res.data),
 
+  getValidation: (id) =>
+    api.get(`/prescriptions/${id}/validation`).then((res) => res.data?.data || res.data),
+
   delete: (id) =>
     api.delete(`/prescriptions/${id}`).then((res) => res.data),
 

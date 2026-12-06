@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import api from '../../lib/axios';
 import { chatService } from '../../services/chat.service';
 import { prescriptionService } from '../../services/prescription.service';
 import { Button } from '../../components/ui/Button';
@@ -65,6 +66,14 @@ const isOrderRelatedMessage = (message) => {
   const lowerMessage = message.toLowerCase();
   const orderKeywords = ['order', 'buy', 'medicine', 'prescription', 'medication', 'remedy', 'treatment', 'price', 'cost', 'delivery', 'payment', 'proceed'];
   return orderKeywords.some(keyword => lowerMessage.includes(keyword));
+};
+
+const formatMedicineDisplayName = (name = '') => {
+  const cleaned = String(name)
+    .replace(/\b\d+(?:\.\d+)?\s?(mg|ml|mcg|g)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || 'Medicine';
 };
 
 const MessageTypeRenderer = ({ message, onAction }) => {
@@ -610,6 +619,7 @@ export default function ChatPage() {
   const voiceOrderResultRef = useRef(null); // last placed order result
   const prevOrderStepRef = useRef(null); // track previous step to detect POST_ORDER transition
   const isSpeakingRef = useRef(false); // true while TTS is playing — prevent mic restart during TTS
+  const approvalPollersRef = useRef(new Map()); // prescriptionId -> { intervalId, baselineCount }
   const messagesEndRef = useRef(null);
   const prevMessageCountRef = useRef(0);
   const isLoadedSessionRef = useRef(false); // true when user loads a history session
@@ -692,6 +702,101 @@ export default function ChatPage() {
     }
   }, [messages]);
 
+  useEffect(() => {
+    return () => {
+      for (const watcher of approvalPollersRef.current.values()) {
+        if (watcher?.intervalId) clearInterval(watcher.intervalId);
+      }
+      approvalPollersRef.current.clear();
+    };
+  }, []);
+
+  const getServerCartItems = async () => {
+    try {
+      const res = await api.get('/cart');
+      const cart = res?.data?.data?.cart || res?.data?.cart || {};
+      const items = Array.isArray(cart?.items) ? cart.items : [];
+      return items.map((item) => {
+        const med = item?.medicineId || {};
+        return {
+          _id: med?._id || item?.medicineId,
+          name: med?.name || 'Medicine',
+          price: Number(item?.price ?? med?.price ?? 0),
+          form: med?.form || '',
+          stockQuantity: Number(med?.stockQuantity ?? 0),
+          genericName: med?.genericName || '',
+          category: med?.category || '',
+          quantity: Number(item?.quantity || 1),
+        };
+      });
+    } catch (_) {
+      return [];
+    }
+  };
+
+  const startPrescriptionApprovalWatcher = (prescriptionId) => {
+    if (!prescriptionId || approvalPollersRef.current.has(prescriptionId)) return;
+
+    const setWatcher = async () => {
+      const baselineItems = await getServerCartItems();
+      const baselineCount = baselineItems.reduce((sum, i) => sum + Number(i.quantity || 0), 0);
+
+      const pollOnce = async () => {
+        try {
+          const status = await prescriptionService.getValidation(prescriptionId);
+          const validationStatus = status?.validationStatus;
+
+          if (validationStatus === 'validated') {
+            const watcher = approvalPollersRef.current.get(prescriptionId);
+            if (watcher?.intervalId) clearInterval(watcher.intervalId);
+            approvalPollersRef.current.delete(prescriptionId);
+
+            const latestItems = await getServerCartItems();
+            const latestCount = latestItems.reduce((sum, i) => sum + Number(i.quantity || 0), 0);
+            const addedCount = Math.max(0, latestCount - baselineCount);
+
+            if (latestItems.length > 0) {
+              orderFlow.setPrescriptionId(prescriptionId);
+              orderFlow.setCartItems(latestItems);
+              orderFlow.setStep(orderFlow.STEPS.CART_REVIEW);
+            }
+
+            setMessages((prev) => [...prev, {
+              id: Date.now() + Math.random(),
+              role: 'assistant',
+              content: addedCount > 0
+                ? `✅ Pharmacist approved your prescription. ${addedCount} item(s) were added to your cart. Continue with checkout now.`
+                : '✅ Pharmacist approved your prescription. No in-stock medicine was auto-added from this prescription.',
+              timestamp: new Date(),
+            }]);
+            return;
+          }
+
+          if (validationStatus === 'rejected') {
+            const watcher = approvalPollersRef.current.get(prescriptionId);
+            if (watcher?.intervalId) clearInterval(watcher.intervalId);
+            approvalPollersRef.current.delete(prescriptionId);
+
+            setMessages((prev) => [...prev, {
+              id: Date.now() + Math.random(),
+              role: 'assistant',
+              content: `❌ Pharmacist rejected this prescription${status?.rejectionReason ? `: ${status.rejectionReason}` : '.'}`,
+              timestamp: new Date(),
+            }]);
+          }
+        } catch (_) {
+          // Keep polling quietly; transient API failures should not stop the watcher.
+        }
+      };
+
+      pollOnce();
+      const intervalId = setInterval(pollOnce, 8000);
+      approvalPollersRef.current.set(prescriptionId, { intervalId, baselineCount });
+    };
+
+    setWatcher();
+  };
+
   // Auto-scroll when order flow step changes
   useEffect(() => {
     setTimeout(() => {
@@ -706,13 +811,7 @@ export default function ChatPage() {
       prevOrderStepRef.current !== orderFlow.STEPS.POST_ORDER &&
       isVoiceModeRef.current
     ) {
-      const result = voiceOrderResultRef.current || orderFlow.orderResult;
-      const orderId = result?.orderId || '';
-      const total = result?.total?.toFixed(2) || '';
-      const msg =
-        `Order confirmed! ${orderId ? `Order ID: ${orderId}. ` : ''}` +
-        `${total ? `Total: ₹${total}. ` : ''}` +
-        `What would you like to do? Say: "view orders", "continue shopping", "track order", or "view invoice".`;
+      const msg = 'Order Placed Successfully! Want to see View Orders, Continue Shopping, Track Order, View Invoice.';
       setMessages(prev => [...prev, {
         id: Date.now() + Math.random(),
         role: 'assistant',
@@ -890,10 +989,11 @@ export default function ChatPage() {
         if (result.result?.success) {
           const avCount = result.result.available?.length || 0;
           const unCount = result.result.unavailable?.length || 0;
+          const doctorCount = result.result.doctors?.length || 0;
           setMessages((prev) => [...prev, {
             id: Date.now() + 2,
             role: 'assistant',
-            content: `🩺 **Consultation Complete!** Found ${avCount} available and ${unCount} unavailable medicine(s). Review the suggestions below.`,
+            content: `🩺 **Consultation Complete!** Found ${avCount} available and ${unCount} unavailable medicine(s)${doctorCount > 0 ? `, plus ${doctorCount} doctor recommendation(s)` : ''}. Review the suggestions below.`,
             type: 'symptom_result_summary',
             timestamp: new Date(),
           }]);
@@ -1065,10 +1165,11 @@ export default function ChatPage() {
         } else if (result.result?.success) {
           const avCount = result.result.available?.length || 0;
           const unCount = result.result.unavailable?.length || 0;
+          const doctorCount = result.result.doctors?.length || 0;
           if (avCount > 0) {
-            respond(`Consultation complete! Found ${avCount} available medicine${avCount > 1 ? 's' : ''} in our inventory${unCount > 0 ? ` and ${unCount} unavailable` : ''}. Say "add to cart" to add them all, or "skip" to dismiss.`);
+            respond(`Consultation complete! Found ${avCount} available medicine${avCount > 1 ? 's' : ''} in our inventory${unCount > 0 ? ` and ${unCount} unavailable` : ''}${doctorCount > 0 ? `. I also shared ${doctorCount} doctor recommendation${doctorCount > 1 ? 's' : ''}` : ''}. Say "add to cart" to add them all, or "skip" to dismiss.`);
           } else {
-            respond(`Consultation complete, but no suggested medicines are in our inventory. Say "skip" to continue.`);
+            respond(`Consultation complete, but no suggested medicines are in our inventory${doctorCount > 0 ? `. I shared ${doctorCount} doctor recommendation${doctorCount > 1 ? 's' : ''} for consultation` : ''}. Say "skip" to continue.`);
           }
         } else {
           // result returned but no success — API might have failed silently
@@ -1164,14 +1265,10 @@ export default function ChatPage() {
     // ── GREETING (skip if symptom flow active) ────────────────────────
     if (currentStep === orderFlow.STEPS.GREETING && symptomStepRef.current === SYM.IDLE && !showSymptomPromptRef.current) {
       if (/order|medicine|buy|purchase|shop/.test(t)) {
-        const greetResult = await orderFlow.handleGreetingSelect('order');
+        await orderFlow.handleGreetingSelect('order');
         // Load featured meds then announce
         setTimeout(() => {
-          const meds = orderFlow.featuredMeds || [];
-          const names = meds.slice(0, 3).map((m, i) => `${i + 1}. ${m.name}`).join('. ');
-          respond(
-            `Great! Which medicine would you like? Here are our popular ones: ${names || '1. Augentropfen RedCare. 2. Aveeno Body Lotion. 3. Bepanthen Salbe'}. Say the number, or say the medicine name to search.`
-          );
+          respond('Which medicine?');
         }, 700);
       } else if (/platform|issue|problem|support|bug/.test(t)) {
         respond('For platform issues, please use the support widget in the bottom-right corner.');
@@ -1189,7 +1286,11 @@ export default function ChatPage() {
       const meds = orderFlow.featuredMeds || [];
       if (num && meds[num - 1]) {
         const med = meds[num - 1];
-        orderFlow.handleMedicineSelect(med);
+        const selectResult = orderFlow.handleMedicineSelect(med);
+        if (selectResult?.type === 'prescription_required') {
+          respond(`This medicine requires a prescription. Please upload your prescription in chat, then I will continue the prescription process automatically.`);
+          return;
+        }
         respond(`${med.name} selected — ₹${med.price || 'checking price'} each. How many units would you like? Say a number.`);
       } else {
         // User said a name — search directly via API (avoids stale state)
@@ -1206,8 +1307,12 @@ export default function ChatPage() {
           } else if (results.length === 1) {
             const med = results[0];
             voiceSearchResultsRef.current = results;
-            orderFlow.handleMedicineSelect(med);
-            respond(`Found ${med.name} — ₹${med.price || 'N/A'} each. How many units would you like?`);
+            const selectResult = orderFlow.handleMedicineSelect(med);
+            if (selectResult?.type === 'prescription_required') {
+              respond(`This medicine requires a prescription. Please upload your prescription in chat, then I will continue the prescription process automatically.`);
+              return;
+            }
+            respond(`Found ${formatMedicineDisplayName(med.name)}. How many units would you like?`);
           } else {
             const names = results.slice(0, 5).map((m, i) => `${i + 1}. ${m.name}`).join('. ');
             respond(`Found ${results.length} medicines: ${names}. Say a number to select.`);
@@ -1228,7 +1333,11 @@ export default function ChatPage() {
       if (num && cachedResults[num - 1]) {
         // User selected a numbered result
         const med = cachedResults[num - 1];
-        orderFlow.handleMedicineSelect(med);
+        const selectResult = orderFlow.handleMedicineSelect(med);
+        if (selectResult?.type === 'prescription_required') {
+          respond(`This medicine requires a prescription. Please upload your prescription in chat, then I will continue the prescription process automatically.`);
+          return;
+        }
         respond(`${med.name} selected — ₹${med.price || 'N/A'} each. How many units would you like? Say a number.`);
       } else {
         // New search query
@@ -1242,8 +1351,12 @@ export default function ChatPage() {
             respond(`No medicine found for "${transcript}". Please try a different name.`);
           } else if (results.length === 1) {
             const med = results[0];
-            orderFlow.handleMedicineSelect(med);
-            respond(`Found ${med.name} — ₹${med.price || 'N/A'} each. How many units would you like?`);
+            const selectResult = orderFlow.handleMedicineSelect(med);
+            if (selectResult?.type === 'prescription_required') {
+              respond(`This medicine requires a prescription. Please upload your prescription in chat, then I will continue the prescription process automatically.`);
+              return;
+            }
+            respond(`Found ${formatMedicineDisplayName(med.name)}. How many units would you like?`);
           } else {
             const names = results.slice(0, 5).map((m, i) => `${i + 1}. ${m.name}`).join('. ');
             respond(`Found ${results.length} results: ${names}. Say a number to select.`);
@@ -1271,7 +1384,11 @@ export default function ChatPage() {
       if (qty && qty > 0 && qty <= 99) {
         const medName = orderFlow.selectedMedicine?.name || 'the medicine';
         const price = orderFlow.selectedMedicine?.price || 0;
-        orderFlow.handleAddToCart(qty);
+        const addResult = orderFlow.handleAddToCart(qty);
+        if (addResult?.type === 'prescription_required') {
+          respond(`This medicine requires a prescription. Please upload your prescription in chat, then I will continue the prescription process automatically.`);
+          return;
+        }
         respond(
           `Added ${qty} unit${qty > 1 ? 's' : ''} of ${medName} to your cart. ` +
           `Subtotal: ₹${(price * qty).toFixed(2)}. ` +
@@ -1320,10 +1437,7 @@ export default function ChatPage() {
         const addr = { ...voiceAddressDataRef.current, phone: '' };
         orderFlow.handleAddressSubmit(addr);
         voiceAddressStepRef.current = 0;
-        respond(
-          `Address confirmed: ${addr.street}, ${addr.city}, ${addr.state} — ${addr.pincode}. ` +
-          `Now choose your delivery speed. Say: Standard for free 3 to 5 days, Express for ₹50 in 1 to 2 days, or Same Day for ₹100 within 24 hours.`
-        );
+        respond('Address confirmed. Now choose your delivery speed. Say: Standard, Express delivery, or Same Day delivery.');
       }
       return;
     }
@@ -1366,6 +1480,10 @@ export default function ChatPage() {
         try {
           const result = await orderFlow.handlePlaceOrder();
           if (result) {
+            if (result.requiresPrescription) {
+              respond(`This medicine requires a validated prescription. Please upload your prescription in chat and I will continue the prescription workflow.`);
+              return;
+            }
             voiceOrderResultRef.current = result;
             if (orderFlow.paymentMethod === 'razorpay') {
               respond(`Opening payment gateway for ₹${result.total?.toFixed(2)}. Please complete the payment on screen. I will guide you once payment is confirmed.`);
@@ -1421,11 +1539,7 @@ export default function ChatPage() {
           setTimeout(() => navigate('/orders'), 600);
         }
       } else {
-        const orderRef = voiceOrderResultRef.current?.orderId || orderFlow.orderResult?.orderId || '';
-        respond(
-          `Your order ${orderRef ? `(${orderRef}) ` : ''}is placed! What would you like to do? ` +
-          `Say "view orders", "continue shopping", "track order", or "view invoice".`
-        );
+        respond('Order Placed Successfully! Want to see View Orders, Continue Shopping, Track Order, View Invoice.');
       }
       return;
     }
@@ -1587,7 +1701,22 @@ export default function ChatPage() {
         throw new Error(result?.error || 'OCR analysis failed');
       }
 
-      const { available, unavailable, dosageInfo, abbreviations, medicinesFound, patient, doctor, diagnosis } = result;
+      const {
+        available,
+        unavailable,
+        dosageInfo,
+        abbreviations,
+        medicinesFound,
+        patient,
+        doctor,
+        diagnosis,
+        validation,
+        prescriptionId,
+      } = result;
+
+      if (prescriptionId) {
+        orderFlow.setPrescriptionId(prescriptionId);
+      }
 
       // Build rich response message
       let content = '';
@@ -1610,6 +1739,28 @@ export default function ChatPage() {
       if (doctor) content += `**Doctor:** ${doctor}\n`;
       if (diagnosis) content += `**Diagnosis:** ${diagnosis}\n`;
       content += `**Total Medicines Found:** ${medicinesFound}\n\n`;
+
+      if (validation?.requiredManualReview) {
+        content += `### ⏳ Pharmacist Approval Required\n\n`;
+        content += `Your prescription needs manual pharmacist validation before ordering can continue.\n\n`;
+        if (Array.isArray(validation.missing) && validation.missing.length > 0) {
+          content += `**Missing checks:**\n`;
+          validation.missing.forEach((item) => {
+            content += `- ${item}\n`;
+          });
+          content += `\n`;
+        }
+        if (Array.isArray(validation.flagged) && validation.flagged.length > 0) {
+          content += `**Flagged checks:**\n`;
+          validation.flagged.forEach((item) => {
+            content += `- ${item}\n`;
+          });
+          content += `\n`;
+        }
+      } else if (validation?.canProceedToNextStep) {
+        content += `### ✅ Prescription Validated\n\n`;
+        content += `Doctor details and authenticity checks passed. Proceeding to order flow.\n\n`;
+      }
 
       // Medical abbreviations
       if (abbreviations && Object.keys(abbreviations).length > 0) {
@@ -1669,8 +1820,8 @@ export default function ChatPage() {
         timestamp: new Date(),
       }]);
 
-      // Auto-add available medicines to cart and trigger order flow
-      if (available.length > 0) {
+      // Auto-add available medicines to cart and trigger order flow only after validation passes
+      if (available.length > 0 && validation?.canProceedToNextStep) {
         // Directly add items to cart (bypasses step-by-step selection)
         const cartEntries = available.map((med) => ({
           _id: med.medicineId,
@@ -1706,6 +1857,14 @@ export default function ChatPage() {
           content: cartMsg,
           timestamp: new Date(),
         }]);
+      } else if (available.length > 0 && validation?.requiredManualReview) {
+        setMessages((prev) => [...prev, {
+          id: Date.now() + 2,
+          role: 'assistant',
+          content: '⏳ I found medicines in stock. I will keep checking your prescription status and continue automatically once pharmacist approval is done.',
+          timestamp: new Date(),
+        }]);
+        startPrescriptionApprovalWatcher(prescriptionId);
       }
 
     } catch (err) {
@@ -1752,6 +1911,10 @@ export default function ChatPage() {
       const uploadResult = await prescriptionService.upload(formData);
       const prescriptionId = uploadResult?.prescriptionId || uploadResult?._id || uploadResult?.id;
 
+      if (prescriptionId) {
+        orderFlow.setPrescriptionId(prescriptionId);
+      }
+
       toast.success('Prescription uploaded! Analyzing…');
       setIsUploadModalOpen(false);
       setUploadedFile(null);
@@ -1782,9 +1945,31 @@ export default function ChatPage() {
         const notFound = analyzeResult.cartAutoFill?.notFound || [];
         const medicines = analyzeResult.extractedData?.medicines || [];
         const total = medicines.length || added.length + notFound.length;
+        const needsManualReview = analyzeResult.validation?.requiredManualReview || analyzeResult.validationStatus === 'manual_review_required';
 
         if (total === 0) {
           assistantContent = `📋 I analyzed your prescription but couldn't extract any medicines automatically. Please type the medicine names and I'll help you order them.`;
+        } else if (needsManualReview) {
+          assistantContent = `⏳ **Prescription sent for pharmacist approval.** I found **${total} medicine(s)**, but ordering will continue only after pharmacist validates doctor details and authenticity.`;
+          if (analyzeResult.prescriptionId) {
+            orderFlow.setPrescriptionId(analyzeResult.prescriptionId);
+            startPrescriptionApprovalWatcher(analyzeResult.prescriptionId);
+          }
+
+          const missing = analyzeResult.validation?.missing || [];
+          const flagged = analyzeResult.validation?.flagged || [];
+          if (missing.length > 0) {
+            assistantContent += `\n\n**Missing checks:**`;
+            missing.forEach((item) => {
+              assistantContent += `\n• ${item}`;
+            });
+          }
+          if (flagged.length > 0) {
+            assistantContent += `\n\n**Flagged checks:**`;
+            flagged.forEach((item) => {
+              assistantContent += `\n• ${item}`;
+            });
+          }
         } else {
           assistantContent = `✅ **Prescription Analyzed!** I found **${total} medicine(s)**:\n\n`;
 
@@ -2143,7 +2328,15 @@ export default function ChatPage() {
                   medicines={orderFlow.featuredMeds}
                   onSelect={(med) => {
                     const result = orderFlow.handleMedicineSelect(med);
-                    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: `Selected: ${med.name}` }]);
+                    if (result?.type === 'prescription_required') {
+                      setMessages(prev => [...prev, {
+                        id: Date.now(),
+                        role: 'assistant',
+                        content: `This medicine requires a validated prescription. Please upload your prescription in chat and I will continue the prescription workflow automatically.`,
+                      }]);
+                    } else {
+                      setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: `Selected: ${med.name}` }]);
+                    }
                   }}
                   onOther={() => {
                     orderFlow.handleOtherSearch();
@@ -2187,8 +2380,16 @@ export default function ChatPage() {
                   results={orderFlow.searchResults}
                   isLoading={orderFlow.isSearching}
                   onSelect={(med) => {
-                    orderFlow.handleMedicineSelect(med);
-                    setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: `Selected: ${med.name}` }]);
+                    const result = orderFlow.handleMedicineSelect(med);
+                    if (result?.type === 'prescription_required') {
+                      setMessages(prev => [...prev, {
+                        id: Date.now(),
+                        role: 'assistant',
+                        content: `This medicine requires a validated prescription. Please upload your prescription in chat and I will continue the prescription workflow automatically.`,
+                      }]);
+                    } else {
+                      setMessages(prev => [...prev, { id: Date.now(), role: 'user', content: `Selected: ${med.name}` }]);
+                    }
                   }}
                 />
               </div>
@@ -2204,7 +2405,15 @@ export default function ChatPage() {
                 <QuantitySelector
                   medicine={orderFlow.selectedMedicine}
                   onConfirm={(qty) => {
-                    orderFlow.handleAddToCart(qty);
+                    const addResult = orderFlow.handleAddToCart(qty);
+                    if (addResult?.type === 'prescription_required') {
+                      setMessages(prev => [...prev, {
+                        id: Date.now(),
+                        role: 'assistant',
+                        content: `This medicine requires a validated prescription. Please upload your prescription in chat and I will continue the prescription workflow automatically.`,
+                      }]);
+                      return;
+                    }
                     setMessages(prev => [...prev, {
                       id: Date.now(),
                       role: 'assistant',
@@ -2303,6 +2512,14 @@ export default function ChatPage() {
                   onConfirm={async () => {
                     const result = await orderFlow.handlePlaceOrder();
                     if (result) {
+                      if (result.requiresPrescription) {
+                        setMessages(prev => [...prev, {
+                          id: Date.now(),
+                          role: 'assistant',
+                          content: `This medicine requires a validated prescription. Please upload your prescription in chat and I will continue the prescription workflow automatically.`,
+                        }]);
+                        return;
+                      }
                       setMessages(prev => [...prev, {
                         id: Date.now(),
                         role: 'assistant',

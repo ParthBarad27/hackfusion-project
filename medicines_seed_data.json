@@ -19,7 +19,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Panthenol%20Spray.jpg"
   },
   {
     "_id": "MED976308",
@@ -30,7 +31,7 @@
     "form": "liquid",
     "stockQuantity": 52,
     "unit": "pcs",
-    "price": 27.0,
+    "price": 27,
     "prescriptionRequired": false,
     "riskLevel": "low",
     "category": "Eye Care",
@@ -41,7 +42,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/NORSAN%20Omega-3%20Total.jpg"
   },
   {
     "_id": "MED977179",
@@ -52,7 +54,7 @@
     "form": "liquid",
     "stockQuantity": 308,
     "unit": "pcs",
-    "price": 29.0,
+    "price": 29,
     "prescriptionRequired": true,
     "riskLevel": "high",
     "category": "Digestive Health",
@@ -63,7 +65,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/NORSAN%20Omega-3%20Vegan.png"
   },
   {
     "_id": "MED993687",
@@ -74,7 +77,7 @@
     "form": "tablet",
     "stockQuantity": 475,
     "unit": "pcs",
-    "price": 29.0,
+    "price": 29,
     "prescriptionRequired": false,
     "riskLevel": "low",
     "category": "Pain Relief",
@@ -85,7 +88,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/NORSAN%20Omega-3%20Kapseln.png"
   },
   {
     "_id": "MED1225428",
@@ -107,7 +111,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Vividrin%C2%AE%20iso%20EDO%C2%AE%20antiallergische%20Augentropfen.webp"
   },
   {
     "_id": "MED202796",
@@ -129,7 +134,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Aqualibra%20Filmtabletten.png"
   },
   {
     "_id": "MED1103035",
@@ -151,7 +157,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Vitasprint%20Pro%20Energie.jpg"
   },
   {
     "_id": "MED027955",
@@ -173,7 +180,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Cystinol%20akut%C2%AE.jpeg"
   },
   {
     "_id": "MED030955",
@@ -195,7 +203,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Cromo-ratiopharm%C2%AE%20Augentropfen%20Einzeldosis.png"
   },
   {
     "_id": "MED1162261",
@@ -217,7 +226,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Kijimea%20Reizdarm%20PRO.webp"
   },
   {
     "_id": "MED1204782",
@@ -239,7 +249,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Mucosolvan%201%20mal%20t%C3%A4glich%20Retardkapseln.webp"
   },
   {
     "_id": "MED1210016",
@@ -261,7 +272,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/OMNi-BiOTiC%20SR-9%20mit%20B-Vitaminen.jpg"
   },
   {
     "_id": "MED1245942",
@@ -283,7 +295,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Osa%20Schorf%20Spray.jpg"
   },
   {
     "_id": "MED1247528",
@@ -305,7 +318,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Multivitamin%20Fruchtgummib%C3%A4rchen%20vegan%20u%20zuckerfrei.jpg"
   },
   {
     "_id": "MED1273105",
@@ -327,7 +341,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Iberogast%C2%AE%20Classic%2C%20Fl%C3%BCssigkeit%20zum%20Einnehmen.jpg"
   },
   {
     "_id": "MED1358905",
@@ -349,7 +364,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/COLPOFIX%C2%AE.jpg"
   },
   {
     "_id": "MED1293377",
@@ -371,7 +387,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Augentropfen%20RedCare.jpg"
   },
   {
     "_id": "MED1313639",
@@ -393,7 +410,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/MULTILAC%20Darmsynbiotikum.jpg"
   },
   {
     "_id": "MED1319766",
@@ -415,7 +433,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/SAW%20PALMETO%20(S%C3%84GEPALME)%20350%20mg.png"
   },
   {
     "_id": "MED1329121",
@@ -437,7 +456,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Paracetamol%20apodiscounter%20500%20mg%20Tabletten.jpg"
   },
   {
     "_id": "MED1352774",
@@ -459,7 +479,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Prostata%20Men%20Kapseln.jpg"
   },
   {
     "_id": "MED1357649",
@@ -481,7 +502,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Natural%20Intimate%20Creme.jpg"
   },
   {
     "_id": "MED1358513",
@@ -503,7 +525,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/proBIO%206%20Probiotik%20Kapseln%20APOMIA.jpg"
   },
   {
     "_id": "MED1363580",
@@ -525,7 +548,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Eucerin%20DERMOPURE%20Triple%20Effect%20Reinigungsgel.jpg"
   },
   {
     "_id": "MED1381140",
@@ -536,7 +560,7 @@
     "form": "tablet",
     "stockQuantity": 236,
     "unit": "pcs",
-    "price": 0.0,
+    "price": 0,
     "prescriptionRequired": false,
     "riskLevel": "low",
     "category": "Heart Health",
@@ -547,7 +571,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/frida%20baby%20FlakeFixer.jpg"
   },
   {
     "_id": "MED1383626",
@@ -569,7 +594,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Vitasprint%20Duo%20Energie.jpg"
   },
   {
     "_id": "MED011334",
@@ -591,7 +617,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Bepanthen%20WUND-%20UND%20HEILSALBE%2C%2050%20Salbe.jpg"
   },
   {
     "_id": "MED1391185",
@@ -613,7 +640,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/V-Biotics%20Flora%20Complex.png"
   },
   {
     "_id": "MED1403860",
@@ -635,7 +663,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Aveeno%20Skin%20Relief%20Body%20Lotion.jpg"
   },
   {
     "_id": "MED1434198",
@@ -657,7 +686,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": ""
   },
   {
     "_id": "MED1434864",
@@ -679,7 +709,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Augentropfen%20RedCare.jpg"
   },
   {
     "_id": "MED1435154",
@@ -701,7 +732,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Cetaphil%20Sanft%20gl%C3%A4ttende%20SA%20Reinigung.jpg"
   },
   {
     "_id": "MED014176",
@@ -723,7 +755,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Magnesium%20Verla%C2%AE%20N%20Drag%C3%A9es%2C%20magensaftresistente%20Tabletten.jpg"
   },
   {
     "_id": "MED704523",
@@ -745,7 +778,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Livocab%C2%AE%20direkt%20Augentropfen%2C%200%2C05%20%25%20Augentropfen%2C%20Suspension.webp"
   },
   {
     "_id": "MED185422",
@@ -767,7 +801,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Cetirizin%20HEXAL%C2%AE%20Tropfen%20bei%20Allergien%2C%2010%20Tropfen%20zum%20Einnehmen%2C%20L%C3%B6sung.jpg"
   },
   {
     "_id": "MED198010",
@@ -789,7 +824,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Loperamid%20akut%20-%201%20A%20Pharma%C2%AE%2C%202%20mg%20Hartkapseln.jpg"
   },
   {
     "_id": "MED202006",
@@ -811,7 +847,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Ramipril%20-%201%20A%20Pharma%C2%AE%2010%20mg%20Tabletten.jpg"
   },
   {
     "_id": "MED306595",
@@ -833,7 +870,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/GRANU%20FINK%C2%AE%20femina%2C%20Hartkapseln.jpg"
   },
   {
     "_id": "MED324024",
@@ -855,7 +893,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Vitasprint%20B12%20Kapseln.jpg"
   },
   {
     "_id": "MED332568",
@@ -877,7 +916,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Sinupret%C2%AE%20Saft.jpg"
   },
   {
     "_id": "MED335765",
@@ -899,7 +939,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Nurofen%20200%20mg%20Schmelztabletten%20Lemon.jpg"
   },
   {
     "_id": "MED363715",
@@ -921,7 +962,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Vitamin%20B-Komplex-ratiopharm.jpg"
   },
   {
     "_id": "MED368333",
@@ -943,7 +985,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Calmvalera%20Hevert%20Tropfen.webp"
   },
   {
     "_id": "MED1248085",
@@ -965,7 +1008,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/femiLoges%C2%AE%204%20mg%20magensaftresistente%20Tabletten.webp"
   },
   {
     "_id": "MED376212",
@@ -987,7 +1031,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Umckaloabo%C2%AE%20Saft%20f%C3%BCr%20Kinder.png"
   },
   {
     "_id": "MED368367",
@@ -1009,7 +1054,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/DulcoLax%C2%AE%20Drag%C3%A9es%2C%205%20mg%20magensaftresistente%20Tabletten.webp"
   },
   {
     "_id": "MED717525",
@@ -1031,7 +1077,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Diclo-ratiopharm%20Schmerzgel.jpg"
   },
   {
     "_id": "MED772646",
@@ -1053,7 +1100,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Minoxidil%20BIO-H-TIN-Pharma%2020%20mgml%20Spray%20zur%20Anwendung%20auf%20der%20Haut%20(Kopfhaut)%2C%20L%C3%B6sung.avif"
   },
   {
     "_id": "MED790415",
@@ -1075,7 +1123,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Hyaluron-ratiopharm%C2%AE%20Augentropfen.jpg"
   },
   {
     "_id": "MED790661",
@@ -1097,7 +1146,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/FeniHydrocort%20Creme%200%2C25%20%25.jpg"
   },
   {
     "_id": "MED879236",
@@ -1119,7 +1169,8 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Eucerin%20UreaRepair%20PLUS%20Lotion%2010%25.jpg"
   },
   {
     "_id": "MED899231",
@@ -1141,6 +1192,71 @@
     "activeIngredients": [],
     "isActive": true,
     "createdAt": "2025-06-01T00:00:00.000Z",
-    "updatedAt": "2025-06-01T00:00:00.000Z"
+    "updatedAt": "2025-06-01T00:00:00.000Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Vigantolvit%202000%20I.E.%20Vitamin%20D3.jpg"
+  },
+  {
+    "_id": "MEDBABAPINNE",
+    "productId": 990001,
+    "name": "Bebopim NE",
+    "genericName": "Carboxymethylcellulose + Naphazoline (Eye Drops)",
+    "dosage": "10 ml",
+    "form": "drops",
+    "stockQuantity": 120,
+    "unit": "bottle",
+    "price": 89,
+    "prescriptionRequired": false,
+    "riskLevel": "low",
+    "category": "Eye Care",
+    "manufacturer": "Generic Pharma",
+    "description": "Lubricating and decongestant eye drops used for dry, irritated, or mildly red eyes. Use as directed on product label.",
+    "sideEffects": [
+      "Mild eye irritation",
+      "Temporary blurred vision"
+    ],
+    "contraindications": [
+      "Use carefully with glaucoma",
+      "Do not use if allergic to ingredients"
+    ],
+    "activeIngredients": [
+      "Carboxymethylcellulose",
+      "Naphazoline"
+    ],
+    "isActive": true,
+    "createdAt": "2026-03-15T21:23:15.296Z",
+    "updatedAt": "2026-03-15T21:23:15.304Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Augentropfen%20RedCare.jpg"
+  },
+  {
+    "_id": "MEDWYSOLONE5",
+    "productId": 990002,
+    "name": "Wysolone 5mg Tablets",
+    "genericName": "Prednisolone",
+    "dosage": "5 mg",
+    "form": "tablet",
+    "stockQuantity": 150,
+    "unit": "strip",
+    "price": 52,
+    "prescriptionRequired": true,
+    "riskLevel": "high",
+    "category": "Anti-inflammatory",
+    "manufacturer": "Wyeth",
+    "description": "Corticosteroid medicine used for allergic and inflammatory conditions. Should be taken only under medical supervision.",
+    "sideEffects": [
+      "Increased appetite",
+      "Mood changes",
+      "Indigestion"
+    ],
+    "contraindications": [
+      "Untreated infections",
+      "Hypersensitivity to prednisolone"
+    ],
+    "activeIngredients": [
+      "Prednisolone"
+    ],
+    "isActive": true,
+    "createdAt": "2026-03-15T21:23:15.304Z",
+    "updatedAt": "2026-03-15T21:23:15.304Z",
+    "imageUrl": "http://localhost:5000/uploads/medicines/Paracetamol%20apodiscounter%20500%20mg%20Tabletten.jpg"
   }
 ]

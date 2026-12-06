@@ -1,16 +1,205 @@
 const Order = require('../models/Order');
 const Prescription = require('../models/Prescription');
 const Medicine = require('../models/Medicine');
+const Cart = require('../models/Cart');
 const User = require('../models/User');
 const Payment = require('../models/Payment');
+const { Config } = require('../models/Config');
 const { createNotification } = require('../services/notificationService');
 const { sendOrderStatusWhatsApp } = require('../services/whatsappService');
+
+const AUTO_APPROVE_CONFIG_KEY = 'pharmacist_auto_approve_pending_orders';
+const APPROVABLE_ORDER_STATUSES = ['pending_payment', 'payment_successful', 'pending', 'confirmed'];
+
+async function getAutoApproveSettingValue() {
+  const config = await Config.findOne({ key: AUTO_APPROVE_CONFIG_KEY }).lean();
+  return Boolean(config?.value);
+}
+
+async function setAutoApproveSettingValue(enabled, updatedBy = null) {
+  return Config.findOneAndUpdate(
+    { key: AUTO_APPROVE_CONFIG_KEY },
+    {
+      $set: {
+        value: Boolean(enabled),
+        description: 'Automatically approve incoming pending orders from pharmacist queue',
+        category: 'features',
+        ...(updatedBy ? { updatedBy } : {}),
+      },
+    },
+    {
+      new: true,
+      upsert: true,
+      setDefaultsOnInsert: true,
+    }
+  );
+}
+
+async function sendOrderApprovedNotification(order, notes) {
+  try {
+    const orderWithItems = await Order.findById(order._id).populate('items.medicineId', 'name');
+    const medicinesList = (orderWithItems?.items || []).map((item) => item.medicineId?.name).filter(Boolean).join(', ');
+
+    await createNotification(
+      order.userId,
+      'order_update',
+      'Order Approved ✅',
+      `Your order ${order.orderId} has been approved by our pharmacist and will be prepared shortly. Medicines: ${medicinesList}`,
+      {
+        orderId: order._id,
+        orderNumber: order.orderId,
+        status: 'approved',
+        actionUrl: `/orders/${order._id}`,
+        priority: 'high',
+        medicines: medicinesList,
+      }
+    );
+
+    const user = await User.findById(order.userId).select('phone');
+    if (user?.phone) {
+      await sendOrderStatusWhatsApp(
+        user.phone,
+        order.orderId,
+        'approved',
+        notes || `Your order has been approved! Medicines: ${medicinesList}. We'll start preparing your order now.`
+      );
+    }
+  } catch (notifError) {
+    console.error('❌ [NOTIFICATION] Error sending order approval notification:', notifError);
+  }
+}
+
+async function approveOrderInternal(order, approvedBy, notes = 'Order approved by pharmacist') {
+  // Verify stock availability before approval
+  for (const item of order.items) {
+    if (item.medicineId.stockQuantity < item.quantity) {
+      return {
+        success: false,
+        code: 'INSUFFICIENT_STOCK',
+        message: `Insufficient stock for ${item.medicineId.name}`,
+        medicine: item.medicineId.name,
+        available: item.medicineId.stockQuantity,
+        required: item.quantity,
+      };
+    }
+  }
+
+  order.status = 'approved';
+  order.approvedBy = approvedBy;
+
+  if (!order.statusHistory) {
+    order.statusHistory = [];
+  }
+
+  order.statusHistory.push({
+    status: 'approved',
+    timestamp: new Date(),
+    notes,
+    updatedBy: approvedBy,
+  });
+
+  await order.save();
+  await sendOrderApprovedNotification(order, notes);
+
+  return { success: true };
+}
+
+async function autoApproveIncomingOrders(approverId) {
+  const candidates = await Order.find({ status: { $in: APPROVABLE_ORDER_STATUSES } })
+    .populate('items.medicineId', 'name stockQuantity')
+    .sort({ createdAt: 1 });
+
+  let autoApprovedCount = 0;
+
+  for (const order of candidates) {
+    const result = await approveOrderInternal(order, approverId, 'Order auto-approved via pending orders toggle');
+    if (result.success) {
+      autoApprovedCount += 1;
+    }
+  }
+
+  return autoApprovedCount;
+}
+
+async function addPrescriptionMedicinesToCart(userId, extractedData) {
+  const medicines = Array.isArray(extractedData)
+    ? extractedData
+    : (extractedData?.medicines || []);
+
+  if (!Array.isArray(medicines) || medicines.length === 0) {
+    return { added: [], notFound: [] };
+  }
+
+  let cart = await Cart.findOne({ userId });
+  if (!cart) {
+    cart = new Cart({ userId, items: [] });
+  }
+
+  const added = [];
+  const notFound = [];
+
+  for (const med of medicines) {
+    const rawName = (med?.name || med?.medicine || med?.brandName || '').trim();
+    if (!rawName) continue;
+
+    let dbMed = null;
+    if (med?.medicineId) {
+      dbMed = await Medicine.findOne({
+        _id: med.medicineId,
+        isActive: true,
+        stockQuantity: { $gt: 0 },
+      });
+    }
+
+    if (!dbMed) {
+      dbMed = await Medicine.findOne({
+        name: { $regex: new RegExp(rawName, 'i') },
+        isActive: true,
+        stockQuantity: { $gt: 0 },
+      });
+    }
+
+    if (!dbMed) {
+      notFound.push(rawName);
+      continue;
+    }
+
+    const qty = Math.max(1, Number(med?.quantity || 1));
+    const idx = cart.items.findIndex(
+      (i) => i.medicineId.toString() === dbMed._id.toString()
+    );
+
+    if (idx >= 0) {
+      cart.items[idx].quantity += qty;
+    } else {
+      cart.items.push({
+        medicineId: dbMed._id,
+        quantity: qty,
+        price: Number(dbMed.price || 0),
+        dosage: med?.dosage || med?.strength || '',
+        frequency: med?.frequency || '',
+      });
+    }
+
+    added.push({ name: dbMed.name, quantity: qty });
+  }
+
+  await cart.save();
+  return { added, notFound };
+}
 
 // Prompt 51: Get Pending Orders
 const getPendingOrders = async (req, res) => {
   try {
     const { page = 1, limit = 10, priority } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
+
+    const autoApproveEnabled = await getAutoApproveSettingValue();
+    let autoApprovedCount = 0;
+
+    if (autoApproveEnabled) {
+      autoApprovedCount = await autoApproveIncomingOrders(req.user.id);
+    }
 
     // Find orders that require approval (include all pre-approval statuses)
     const query = {
@@ -57,6 +246,8 @@ const getPendingOrders = async (req, res) => {
       success: true,
       data: {
         orders,
+        autoApproveEnabled,
+        autoApprovedCount,
         pagination: {
           page: parseInt(page),
           limit: parseInt(limit),
@@ -108,70 +299,19 @@ const approveOrder = async (req, res) => {
       });
     }
 
-    // Verify stock availability
-    for (const item of order.items) {
-      if (item.medicineId.stockQuantity < item.quantity) {
-        return res.status(400).json({
-          success: false,
-          error: {
-            message: `Insufficient stock for ${item.medicineId.name}`,
-            code: 'INSUFFICIENT_STOCK',
-            medicine: item.medicineId.name,
-            available: item.medicineId.stockQuantity,
-            required: item.quantity
-          }
-        });
-      }
-    }
+    const approvalResult = await approveOrderInternal(order, req.user.id, notes || 'Order approved by pharmacist');
 
-    // Update order status
-    order.status = 'approved';
-    order.approvedBy = req.user.id;
-    
-    // Add approval notes to status history
-    if (!order.statusHistory) {
-      order.statusHistory = [];
-    }
-    order.statusHistory.push({
-      status: 'approved',
-      timestamp: new Date(),
-      notes: notes || 'Order approved by pharmacist',
-      updatedBy: req.user.id
-    });
-
-    await order.save();
-
-    // Send notification to user
-    try {
-      const medicinesList = order.items.map(item => item.medicineId.name).join(', ');
-      
-      await createNotification(
-        order.userId,
-        'order_update',
-        'Order Approved ✅',
-        `Your order ${order.orderId} has been approved by our pharmacist and will be prepared shortly. Medicines: ${medicinesList}`,
-        {
-          orderId: order._id,
-          orderNumber: order.orderId,
-          status: 'approved',
-          actionUrl: `/orders/${order._id}`,
-          priority: 'high',
-          medicines: medicinesList
-        }
-      );
-      
-      // Send WhatsApp notification
-      const user = await User.findById(order.userId);
-      if (user && user.phone) {
-        await sendOrderStatusWhatsApp(
-          user.phone,
-          order.orderId,
-          'approved',
-          `Your order has been approved! Medicines: ${medicinesList}. We'll start preparing your order now.`
-        );
-      }
-    } catch (notifError) {
-      console.error('❌ [NOTIFICATION] Error sending order approval notification:', notifError);
+    if (!approvalResult.success && approvalResult.code === 'INSUFFICIENT_STOCK') {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: approvalResult.message,
+          code: approvalResult.code,
+          medicine: approvalResult.medicine,
+          available: approvalResult.available,
+          required: approvalResult.required,
+        },
+      });
     }
 
     res.status(200).json({
@@ -190,6 +330,70 @@ const approveOrder = async (req, res) => {
         message: 'Error approving order',
         details: error.message
       }
+    });
+  }
+};
+
+// Get pharmacist auto-approve toggle setting
+const getAutoApprovePendingOrdersSetting = async (req, res) => {
+  try {
+    const enabled = await getAutoApproveSettingValue();
+    return res.status(200).json({
+      success: true,
+      data: { enabled },
+    });
+  } catch (error) {
+    console.error('Error getting auto-approve setting:', error);
+    return res.status(500).json({
+      success: false,
+      error: {
+        message: 'Error getting auto-approve setting',
+        details: error.message,
+      },
+    });
+  }
+};
+
+// Update pharmacist auto-approve toggle setting
+const updateAutoApprovePendingOrdersSetting = async (req, res) => {
+  try {
+    const { enabled } = req.body;
+
+    if (typeof enabled !== 'boolean') {
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'enabled (boolean) is required',
+          code: 'MISSING_ENABLED_FLAG',
+        },
+      });
+    }
+
+    await setAutoApproveSettingValue(enabled, req.user.id);
+
+    let autoApprovedCount = 0;
+    if (enabled) {
+      autoApprovedCount = await autoApproveIncomingOrders(req.user.id);
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        enabled,
+        autoApprovedCount,
+        message: enabled
+          ? 'Auto-approve is enabled. Incoming pending orders will be approved automatically.'
+          : 'Auto-approve is disabled. Pending orders now require manual approval.',
+      },
+    });
+  } catch (error) {
+    console.error('Error updating auto-approve setting:', error);
+    return res.status(500).json({
+      success: false,
+      error: {
+        message: 'Error updating auto-approve setting',
+        details: error.message,
+      },
     });
   }
 };
@@ -356,19 +560,32 @@ const getPrescriptionsForReview = async (req, res) => {
     const { page = 1, limit = 10 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const pendingStatuses = [null, 'pending', 'manual_review_required'];
+    const pendingStatuses = [
+      null,
+      'pending',
+      'manual_review_required',
+      'pending_pharmacist',
+      'PENDING_PHARMACIST',
+    ];
 
-    const prescriptions = await Prescription.find({
-      validationStatus: { $in: pendingStatuses }
-    })
+    const query = {
+      isActive: true,
+      $or: [
+        { validationStatus: { $in: pendingStatuses } },
+        {
+          validated: false,
+          validationStatus: { $nin: ['validated', 'rejected'] },
+        },
+      ],
+    };
+
+    const prescriptions = await Prescription.find(query)
       .populate('userId', 'name email phone')
       .sort({ createdAt: -1 }) // Newest first
       .skip(skip)
       .limit(parseInt(limit));
 
-    const total = await Prescription.countDocuments({
-      validationStatus: { $in: pendingStatuses }
-    });
+    const total = await Prescription.countDocuments(query);
 
     res.status(200).json({
       success: true,
@@ -422,6 +639,8 @@ const verifyPrescription = async (req, res) => {
       });
     }
 
+    const wasAlreadyValidated = prescription.validationStatus === 'validated';
+
     // Update prescription
     prescription.validated = validated;
     prescription.validationStatus = validated ? 'validated' : 'rejected';
@@ -441,6 +660,14 @@ const verifyPrescription = async (req, res) => {
 
     await prescription.save();
 
+    let cartSync = { added: [], notFound: [] };
+    if (validated && !wasAlreadyValidated) {
+      cartSync = await addPrescriptionMedicinesToCart(
+        prescription.userId,
+        prescription.extractedData
+      );
+    }
+
     // Send notification to user
     try {
       await createNotification(
@@ -448,7 +675,7 @@ const verifyPrescription = async (req, res) => {
         'prescription_status',
         `Prescription ${validated ? 'Validated' : 'Rejected'} ${validated ? '✅' : '❌'}`,
         validated
-          ? `Your prescription has been validated by our pharmacist. You can now proceed with your order.`
+          ? `Your prescription has been validated by our pharmacist. Matching medicines were added to your cart automatically.`
           : `Your prescription was rejected. Reason: ${notes || 'Unable to verify prescription details'}. Please upload a clearer image or contact support.`,
         {
           prescriptionId: prescription._id,
@@ -477,7 +704,8 @@ const verifyPrescription = async (req, res) => {
       data: {
         message: `Prescription ${validated ? 'validated' : 'rejected'} successfully`,
         prescription,
-        validationStatus: prescription.validationStatus
+        validationStatus: prescription.validationStatus,
+        cartSync
       }
     });
   } catch (error) {
@@ -735,6 +963,8 @@ const getActivityTimeline = async (req, res) => {
 
 module.exports = {
   getPendingOrders,
+  getAutoApprovePendingOrdersSetting,
+  updateAutoApprovePendingOrdersSetting,
   approveOrder,
   rejectOrder,
   getApprovalHistory,

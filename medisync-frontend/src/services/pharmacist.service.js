@@ -11,6 +11,11 @@ export const pharmacistService = {
   // Pending Orders
   getPendingOrders: (params) => axios.get('/pharmacist/orders/pending', { params }).then(unwrap),
 
+  getPendingOrdersAutoApproveSetting: () => axios.get('/pharmacist/orders/auto-approve').then(unwrap),
+
+  updatePendingOrdersAutoApproveSetting: (enabled) =>
+    axios.patch('/pharmacist/orders/auto-approve', { enabled }).then(unwrap),
+
   // All Orders (History)
   getAllOrders: (params) => axios.get('/pharmacist/orders/history', { params }).then(unwrap),
 

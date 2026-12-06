@@ -1,5 +1,6 @@
 const Order = require('../models/Order');
 const Medicine = require('../models/Medicine');
+const Prescription = require('../models/Prescription');
 const User = require('../models/User');
 const { successResponse, errorResponse, paginate, getPaginationMeta } = require('../utils/responseHandler');
 const { createNotification } = require('../services/notificationService');
@@ -101,6 +102,20 @@ exports.createOrder = async (req, res) => {
     // Check if prescription is provided for prescription-required medicines
     if (requiresPrescription && !prescriptionId) {
       return errorResponse(res, 'Prescription is required for one or more medicines in this order', 400);
+    }
+
+    if (requiresPrescription && prescriptionId) {
+      const prescription = await Prescription.findById(prescriptionId).select('userId validationStatus isActive');
+      if (!prescription || prescription.userId?.toString() !== req.user.id || !prescription.isActive) {
+        return errorResponse(res, 'Valid prescription record not found for this user', 400);
+      }
+      if (prescription.validationStatus !== 'validated') {
+        return errorResponse(
+          res,
+          'Prescription is under pharmacist review. Please proceed after pharmacist approval.',
+          400
+        );
+      }
     }
 
     // Calculate GST (12%)
@@ -613,7 +628,7 @@ exports.getOrderTracking = async (req, res) => {
 };
 
 /**
- * @desc    Send invoice to WhatsApp via n8n webhook
+ * @desc    Send invoice to WhatsApp via Twilio (with order details + invoice image)
  * @route   POST /api/v1/orders/:id/send-invoice-whatsapp
  * @access  Private
  */
@@ -622,7 +637,7 @@ exports.sendInvoiceToWhatsApp = async (req, res) => {
     const { id: orderId } = req.params;
 
     // Get order with populated user data
-    const order = await Order.findById(orderId).populate('userId');
+    const order = await Order.findById(orderId).populate('userId').populate('items.medicineId', 'name price');
 
     if (!order) {
       return errorResponse(res, 'Order not found', 404);
@@ -633,63 +648,30 @@ exports.sendInvoiceToWhatsApp = async (req, res) => {
       return errorResponse(res, 'You are not authorized to send invoice for this order', 403);
     }
 
-    // Prepare invoice data
-    const invoiceData = {
-      orderId: order.orderId,
-      orderDetails: {
-        items: order.items || [],
-        subtotal: order.subtotal || 0,
-        gst: order.gst || 0,
-        deliveryCharge: order.deliveryCharge || 0,
-        total: order.total || order.totalAmount || 0,
-      },
-      customerInfo: {
-        name: order.userId?.name || 'Customer',
-        phone: order.userId?.phone || req.body.phone || '',
-        email: order.userId?.email || '',
-      },
-      paymentInfo: {
-        status: order.status || 'completed',
-        amount: order.total || order.totalAmount || 0,
-        orderId: order.orderId,
-        timestamp: new Date().toISOString(),
-      },
-    };
+    // Use the Twilio-based WhatsApp service
+    const orderAutomationService = require('../services/orderAutomationService');
+    console.log(`📤 [WHATSAPP] Sending invoice via Twilio for order ${order.orderId}`);
 
-    // Get n8n webhook URL from config
-    const config = getConfig();
-    const N8N_WEBHOOK_URL = config.n8nWebhookUrl;
-    if (!N8N_WEBHOOK_URL) {
-      console.error('❌ [WEBHOOK] N8N_WEBHOOK_URL not configured in environment');
-      return errorResponse(res, 'WhatsApp service not configured', 500);
+    const result = await orderAutomationService.sendOrderInvoiceWhatsApp(req.user.id, order.orderId);
+
+    if (result.success === false) {
+      console.error(`❌ [WHATSAPP] Failed to send invoice:`, result.error || result.reason);
+      return errorResponse(res, result.error || 'Failed to send invoice via WhatsApp', 500);
     }
 
-    // Send to n8n webhook
-    console.log(`📤 [WEBHOOK] Sending invoice to n8n webhook for order ${order.orderId}`);
-    
-    const response = await fetch(N8N_WEBHOOK_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(invoiceData),
-    });
-
-    if (!response.ok) {
-      console.error(`❌ [WEBHOOK] n8n returned status ${response.status}`);
-      const responseText = await response.text();
-      console.error('❌ [WEBHOOK] Response:', responseText);
-      return errorResponse(res, 'Failed to send invoice via WhatsApp', 500);
+    if (result.skipped) {
+      console.warn(`⏭️ [WHATSAPP] Skipped: ${result.reason}`);
+      return errorResponse(res, `WhatsApp service not configured: ${result.reason}`, 500);
     }
 
-    console.log(`✅ [WEBHOOK] Invoice sent successfully to WhatsApp`);
+    console.log(`✅ [WHATSAPP] Invoice sent successfully to WhatsApp for order ${order.orderId}`);
     successResponse(res, { 
       orderId: order.orderId,
       message: 'Invoice sent to WhatsApp successfully'
     }, 'Invoice sent successfully');
 
   } catch (error) {
-    console.error('❌ [WEBHOOK] Error sending invoice:', error);
+    console.error('❌ [WHATSAPP] Error sending invoice:', error);
     errorResponse(res, 'Error sending invoice to WhatsApp', 500, error.message);
   }
 };

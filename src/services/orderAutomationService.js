@@ -10,6 +10,7 @@
 const Medicine = require('../models/Medicine');
 const Order = require('../models/Order');
 const User = require('../models/User');
+const Prescription = require('../models/Prescription');
 const { sendInvoiceWhatsApp, sendOrderStatusWhatsApp } = require('./whatsappService');
 const { createNotification } = require('../services/notificationService');
 const invoiceService = require('./invoiceService');
@@ -102,6 +103,7 @@ async function createAutomatedOrder({
   shippingAddress, // {street, city, state, pincode, phone}
   paymentMethod, // 'razorpay' or 'cod'
   deliveryOption, // 'standard', 'express', 'urgent'
+  prescriptionId,
 }) {
   try {
     const user = await User.findById(userId);
@@ -109,6 +111,8 @@ async function createAutomatedOrder({
 
     const orderItems = [];
     let subtotal = 0;
+    let requiresPrescription = false;
+    const prescriptionMedicineNames = [];
 
     for (const item of items) {
       const medicine = await Medicine.findById(item.medicineId);
@@ -116,6 +120,11 @@ async function createAutomatedOrder({
       if (!medicine.isActive) throw new Error(`${medicine.name} is not available`);
       if (medicine.stockQuantity < item.quantity) {
         throw new Error(`Insufficient stock for ${medicine.name}. Available: ${medicine.stockQuantity}`);
+      }
+
+      if (medicine.prescriptionRequired) {
+        requiresPrescription = true;
+        prescriptionMedicineNames.push(medicine.name);
       }
 
       const itemPrice = medicine.price * item.quantity;
@@ -127,6 +136,38 @@ async function createAutomatedOrder({
         dosage: medicine.dosage,
         price: medicine.price,
       });
+    }
+
+    if (requiresPrescription && !prescriptionId) {
+      return {
+        success: false,
+        error: `Prescription is required for: ${prescriptionMedicineNames.join(', ')}. Please upload and validate your prescription before placing this order.`
+      };
+    }
+
+    if (requiresPrescription && prescriptionId) {
+      const prescription = await Prescription.findById(prescriptionId).select('userId validationStatus isActive expiresAt');
+
+      if (!prescription || String(prescription.userId) !== String(userId) || !prescription.isActive) {
+        return {
+          success: false,
+          error: 'Valid prescription record not found for this user. Please upload your prescription first.'
+        };
+      }
+
+      if (prescription.validationStatus !== 'validated') {
+        return {
+          success: false,
+          error: 'Prescription is under pharmacist review. Please place the order after approval.'
+        };
+      }
+
+      if (prescription.expiresAt && new Date(prescription.expiresAt) < new Date()) {
+        return {
+          success: false,
+          error: 'Prescription has expired. Please upload a new valid prescription.'
+        };
+      }
     }
 
     // Calculate pricing
@@ -147,6 +188,7 @@ async function createAutomatedOrder({
       shippingAddress,
       contactPhone: shippingAddress.phone || user.phone,
       paymentMethod: paymentMethod || 'cod',
+      prescriptionId: prescriptionId || undefined,
       status: paymentMethod === 'cod' ? 'pending' : 'pending_payment',
     });
 
@@ -257,11 +299,11 @@ async function sendOrderConfirmationEmail(userId, orderId) {
   }
 }
 
-// ── Send order invoice via WhatsApp (with invoice image) ──────────────────────
+// ── Send order invoice via WhatsApp (with full order details + invoice image) ─
 async function sendOrderInvoiceWhatsApp(userId, orderId) {
   try {
     const user = await User.findById(userId);
-    const order = await Order.findOne({ orderId }).populate('items.medicineId', 'name');
+    const order = await Order.findOne({ orderId }).populate('items.medicineId', 'name price');
     if (!user || !order) return { success: false, error: 'User or order not found' };
 
     const phone = user.phone || order.contactPhone;
@@ -282,20 +324,40 @@ async function sendOrderInvoiceWhatsApp(userId, orderId) {
     // Upload invoice PDF to Cloudinary as image
     let invoiceImageUrl;
     try {
-      const { uploadInvoiceToCloudinary } = require('../utils/invoice');
-      const cloudinaryResult = await uploadInvoiceToCloudinary(invoicePdfPath);
-      invoiceImageUrl = cloudinaryResult.imageUrl;
-      
-      // Save Cloudinary image URL on the order for reuse
-      order.invoiceImageUrl = invoiceImageUrl;
-      await order.save();
-      console.log(`☁️ [WHATSAPP] Invoice image uploaded: ${invoiceImageUrl}`);
+      // Reuse existing Cloudinary URL if already uploaded
+      if (order.invoiceImageUrl) {
+        invoiceImageUrl = order.invoiceImageUrl;
+        console.log(`♻️ [WHATSAPP] Reusing existing Cloudinary invoice: ${invoiceImageUrl}`);
+      } else {
+        const { uploadInvoiceToCloudinary } = require('../utils/invoice');
+        const cloudinaryResult = await uploadInvoiceToCloudinary(invoicePdfPath);
+        invoiceImageUrl = cloudinaryResult.imageUrl;
+        order.invoiceImageUrl = invoiceImageUrl;
+        await order.save();
+        console.log(`☁️ [WHATSAPP] Invoice image uploaded: ${invoiceImageUrl}`);
+      }
     } catch (cloudErr) {
       console.error('⚠️ [WHATSAPP] Cloudinary upload failed, sending text-only:', cloudErr.message);
-      invoiceImageUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/invoice/${order._id}`;
+      invoiceImageUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/orders/${order._id}`;
     }
 
-    const result = await sendInvoiceWhatsApp(phone, order.orderId, invoiceImageUrl);
+    // Build order details for rich WhatsApp message
+    const orderDetails = {
+      items: order.items.map(item => ({
+        name: item.medicineId?.name || 'Medicine',
+        quantity: item.quantity,
+        price: item.price,
+      })),
+      subtotal: order.subtotal,
+      gst: order.gst,
+      deliveryCharge: order.deliveryCharge,
+      total: order.total,
+      paymentMethod: order.paymentMethod,
+      deliveryOption: order.deliveryOption,
+      customerName: user.name || user.email,
+    };
+
+    const result = await sendInvoiceWhatsApp(phone, order.orderId, invoiceImageUrl, orderDetails);
     return { success: !result.error, ...result };
   } catch (err) {
     console.error('[OrderAutomation] sendOrderInvoiceWhatsApp error:', err.message);

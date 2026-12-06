@@ -12,7 +12,7 @@
 import { useState, useCallback } from 'react';
 import {
   Stethoscope, User, AlertTriangle, Pill, ShoppingCart,
-  ArrowRight, CheckCircle2, XCircle, Clock, Heart,
+  CheckCircle2, XCircle, Heart, PhoneCall, MapPin,
 } from 'lucide-react';
 import { chatService } from '../../services/chat.service';
 
@@ -138,7 +138,12 @@ export function SymptomProcessing() {
 export function SymptomResults({ data, onAddToCart, onDismiss }) {
   if (!data) return null;
 
-  const { assessment, available, unavailable, generalAdvice, whenToSeeDoctor } = data;
+  const { assessment, available, unavailable, generalAdvice, whenToSeeDoctor, doctors, doctorContext } = data;
+
+  const requestedCity = doctorContext?.requestedCity;
+  const doctorTitle = requestedCity
+    ? `Suggested Doctors for Consultation${doctorContext?.foundInRequestedCity ? ` in ${requestedCity}` : ''}`
+    : 'Suggested Doctors for Consultation';
 
   return (
     <div className="mt-3 space-y-3">
@@ -216,6 +221,71 @@ export function SymptomResults({ data, onAddToCart, onDismiss }) {
       {whenToSeeDoctor && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
           <p className="text-xs text-amber-800">⚠️ <strong>See a doctor if:</strong> {whenToSeeDoctor}</p>
+        </div>
+      )}
+
+      {/* Suggested Doctors */}
+      {doctors && doctors.length > 0 && (
+        <div className="rounded-xl border border-violet-200 bg-gradient-to-r from-violet-50 to-fuchsia-50 p-4">
+          <div className="flex items-center gap-2 mb-3">
+            <Stethoscope className="h-5 w-5 text-violet-700" />
+            <p className="font-bold text-violet-900 text-sm">{doctorTitle}</p>
+          </div>
+          <div className="space-y-2">
+            {doctors.map((doc, i) => (
+              <div key={doc.id || i} className="rounded-lg border border-violet-100 bg-white p-3 shadow-sm">
+                <div className="flex items-start justify-between gap-2 mb-1">
+                  <p className="font-bold text-gray-900 text-sm">{i + 1}. {doc.name}</p>
+                  <div className="flex items-center gap-1">
+                    {doc.isInUserCity ? (
+                      <span className="text-xs rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
+                        Nearby
+                      </span>
+                    ) : null}
+                    {doc.rating ? (
+                      <span className="text-xs rounded-full bg-violet-100 px-2 py-0.5 font-semibold text-violet-700">
+                        {Number(doc.rating).toFixed(1)}★
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+                <p className="text-xs text-violet-800 font-medium">{doc.specialization}</p>
+                {doc.qualification && <p className="text-xs text-gray-600">🎓 {doc.qualification}</p>}
+                {doc.experienceYears ? <p className="text-xs text-gray-600">🩺 {doc.experienceYears} years experience</p> : null}
+                <p className="text-xs text-gray-600 flex items-center gap-1">
+                  <PhoneCall className="h-3.5 w-3.5" />
+                  {doc.contactNumber}
+                </p>
+                <p className="text-xs text-gray-600 flex items-center gap-1">
+                  <MapPin className="h-3.5 w-3.5" />
+                  {[doc.clinicName, doc.location, doc.city].filter(Boolean).join(', ')}
+                </p>
+                {(doc.consultationFee || doc.availableTime || (doc.availableDays && doc.availableDays.length)) && (
+                  <p className="text-xs text-gray-600 mt-1">
+                    {doc.consultationFee ? `Fee: ₹${doc.consultationFee}` : 'Fee: N/A'}
+                    {doc.availableTime ? ` | Time: ${doc.availableTime}` : ''}
+                    {doc.availableDays && doc.availableDays.length ? ` | Days: ${doc.availableDays.join(', ')}` : ''}
+                  </p>
+                )}
+                <div className="mt-2 flex gap-2">
+                  <a
+                    href={`tel:${doc.contactNumber}`}
+                    className="inline-flex items-center justify-center rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700 transition-colors"
+                  >
+                    Call Now
+                  </a>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([doc.clinicName, doc.location, doc.city, doc.state].filter(Boolean).join(', '))}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center rounded-lg border border-violet-300 px-3 py-1.5 text-xs font-semibold text-violet-700 hover:bg-violet-50 transition-colors"
+                  >
+                    Book Consultation
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

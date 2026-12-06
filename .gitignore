@@ -4,9 +4,6 @@ package-lock.json
 yarn.lock
 
 # Environment variables
-.env
-.env.local
-.env.*.local
 
 # Logs
 logs
@@ -111,9 +108,6 @@ dist
 *.sw?
 .DS_Store
 
-# Uploads
-uploads/
-public/uploads/
 
 # Build files
 build/

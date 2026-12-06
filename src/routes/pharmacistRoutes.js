@@ -21,6 +21,12 @@ router.get('/activity', pharmacistController.getActivityTimeline);
 // GET /api/v1/pharmacist/orders/pending - Get pending orders
 router.get('/orders/pending', pharmacistController.getPendingOrders);
 
+// GET /api/v1/pharmacist/orders/auto-approve - Get auto-approve toggle status
+router.get('/orders/auto-approve', pharmacistController.getAutoApprovePendingOrdersSetting);
+
+// PATCH /api/v1/pharmacist/orders/auto-approve - Update auto-approve toggle status
+router.patch('/orders/auto-approve', pharmacistController.updateAutoApprovePendingOrdersSetting);
+
 // POST /api/v1/pharmacist/orders/:id/approve - Approve order
 router.post('/orders/:id/approve', pharmacistController.approveOrder);
 

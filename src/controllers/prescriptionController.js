@@ -12,6 +12,68 @@ const { GoogleGenerativeAI } = require('@google/generative-ai');
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 const genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
 
+function safeText(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function hasMeaningfulText(value) {
+  const normalized = safeText(value).toLowerCase();
+  if (!normalized) return false;
+  const invalid = ['n/a', 'na', 'none', 'null', 'not visible', 'unknown'];
+  return !invalid.includes(normalized);
+}
+
+function evaluatePrescriptionValidity(ocrResult, medicines) {
+  const doctorNameOk = hasMeaningfulText(ocrResult?.doctor_name);
+  const doctorAddressOk = hasMeaningfulText(ocrResult?.doctor_address);
+  const registrationOk = hasMeaningfulText(ocrResult?.registration_no);
+  const hospitalOk = hasMeaningfulText(ocrResult?.hospital_name);
+  const medicinesCount = Array.isArray(medicines) ? medicines.length : 0;
+  const signaturePresent = Boolean(ocrResult?.signature_present);
+  const stampPresent = Boolean(ocrResult?.stamp_present);
+  const confidence = Number(ocrResult?.confidence_score || 0);
+  const authenticity = Number(ocrResult?.authenticity_likelihood || 0);
+
+  const missing = [];
+  const flagged = [];
+
+  if (!doctorNameOk) missing.push('Doctor name missing');
+  if (!(doctorAddressOk || registrationOk || hospitalOk)) {
+    missing.push('Doctor details missing (address/registration/hospital)');
+  }
+  if (medicinesCount === 0) missing.push('No medicines extracted');
+  // Signature/stamp detection is not always reliable in low-quality uploads.
+  if (!(signaturePresent || stampPresent)) flagged.push('No signature/stamp clearly detected');
+  if (confidence < 0.35) flagged.push('Low OCR confidence');
+  if (authenticity > 0 && authenticity < 0.35) flagged.push('Low authenticity likelihood');
+
+  const hasCoreDoctorInfo = doctorNameOk && (doctorAddressOk || registrationOk || hospitalOk);
+  const hasMedicines = medicinesCount > 0;
+  const hardRisk = confidence < 0.2 || (authenticity > 0 && authenticity < 0.2);
+  const confidenceScore = Math.round(Math.max(confidence, authenticity) * 100);
+  // Business override requested: confidence above 50% should auto-approve.
+  const autoApproveByConfidence = confidenceScore > 50;
+  const requiredManualReview = autoApproveByConfidence ? false : (!hasCoreDoctorInfo || !hasMedicines || hardRisk);
+
+  return {
+    decision: requiredManualReview ? 'PENDING_PHARMACIST' : 'AUTO_VALIDATED',
+    validationStatus: requiredManualReview ? 'manual_review_required' : 'validated',
+    canProceedToNextStep: !requiredManualReview,
+    requiredManualReview,
+    confidenceScore,
+    missing,
+    flagged,
+    doctorChecks: {
+      doctorName: doctorNameOk,
+      doctorAddress: doctorAddressOk,
+      registrationNo: registrationOk,
+      hospitalName: hospitalOk,
+      signaturePresent,
+      stampPresent,
+    },
+  };
+}
+
 /**
  * Auto-add extracted prescription medicines to user's cart.
  * Matches each medicine name against the DB inventory (fuzzy: case-insensitive contains).
@@ -311,8 +373,13 @@ const analyzePrescription = async (req, res) => {
 Return ONLY valid JSON (no markdown, no backticks):
 {
   "doctor_name": "string or null",
+  "doctor_address": "string or null",
   "registration_no": "string or null",
   "hospital_name": "string or null",
+  "issue_date": "YYYY-MM-DD or null",
+  "signature_present": true or false,
+  "stamp_present": true or false,
+  "authenticity_likelihood": 0.0 to 1.0,
   "raw_text": "full text visible in the image",
   "confidence_score": 0.0 to 1.0,
   "validation_status": "validated" or "manual_review_required",
@@ -374,6 +441,7 @@ Return ONLY valid JSON (no markdown, no backticks):
       doctorName: ocrResult.doctor_name || null,
       registrationNo: ocrResult.registration_no || null,
       hospitalName: ocrResult.hospital_name || null,
+      doctorAddress: ocrResult.doctor_address || null,
       date: new Date(),
       medicines: medicines.map((m) => ({
         name:      m.medicine_name || m.name || 'Unknown',
@@ -388,15 +456,18 @@ Return ONLY valid JSON (no markdown, no backticks):
         form:              m.form || 'tablet',
         strength:          m.strength || null,
       })),
-      signaturePresent: false,
-      stampPresent: false,
+      signaturePresent: Boolean(ocrResult.signature_present),
+      stampPresent: Boolean(ocrResult.stamp_present),
       rawOcrText: ocrResult.raw_text || '',
     };
+
+    const validation = evaluatePrescriptionValidity(ocrResult, medicines);
 
     // ── Step 4: Save to MongoDB ────────────────────────────────────────────
     prescription.extractedData    = extractedData;
     prescription.confidenceScore  = ocrResult.confidence_score || 0;
-    prescription.validationStatus = ocrResult.validation_status || 'manual_review_required';
+    prescription.validationStatus = validation.validationStatus;
+    prescription.validated = validation.validationStatus === 'validated';
 
     if (extractedData.date) {
       const expiryDate = new Date(extractedData.date);
@@ -407,9 +478,11 @@ Return ONLY valid JSON (no markdown, no backticks):
 
     // ── Step 5: Auto-fill user's cart ─────────────────────────────────────
     let cartResult = { added: [], notFound: [] };
-    if (medicines.length > 0) {
+    if (medicines.length > 0 && validation.canProceedToNextStep) {
       cartResult = await autoFillCart(req.user.id, medicines);
       console.log(`Cart auto-fill: added=${cartResult.added.length}, notFound=${cartResult.notFound.length}`);
+    } else if (!validation.canProceedToNextStep) {
+      console.log(`Prescription ${prescription._id} requires pharmacist review before cart auto-fill.`);
     }
 
     // ── Step 6: Log analysis result (no-op — cart auto-fill already handled above) ──
@@ -424,9 +497,12 @@ Return ONLY valid JSON (no markdown, no backticks):
         rawOcrText: ocrResult.raw_text || '',
         confidenceScore: prescription.confidenceScore,
         validationStatus: prescription.validationStatus,
+        validation,
         expiresAt: prescription.expiresAt,
         cartAutoFill: cartResult,
-        message: medicines.length > 0
+        message: !validation.canProceedToNextStep
+          ? 'Prescription analyzed. Manual pharmacist approval is required before ordering.'
+          : medicines.length > 0
           ? `Prescription analyzed. ${medicines.length} medicine(s) found. ${cartResult.added.length} added to cart.`
           : 'Prescription analyzed but no medicines could be extracted. Please review manually.',
       },

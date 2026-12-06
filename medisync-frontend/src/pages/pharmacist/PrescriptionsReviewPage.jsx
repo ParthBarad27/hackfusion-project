@@ -131,8 +131,14 @@ export default function PrescriptionsReviewPage() {
       ) : (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {prescriptionsList.map((prescription) => {
-            const extractedData = prescription.extractedData || [];
-            const confidence = prescription.confidence || 0;
+            const extractedData = Array.isArray(prescription.extractedData)
+              ? prescription.extractedData
+              : (prescription.extractedData?.medicines || []);
+            const confidenceRaw = Number(
+              prescription.confidenceScore ?? prescription.confidence ?? 0
+            );
+            const confidence = confidenceRaw > 1 ? confidenceRaw / 100 : confidenceRaw;
+            const doctorName = prescription.extractedData?.doctorName || prescription.doctorName;
 
             return (
               <Card key={prescription._id} className="overflow-hidden">
@@ -180,11 +186,11 @@ export default function PrescriptionsReviewPage() {
                     </div>
 
                     {/* Doctor */}
-                    {prescription.doctorName && (
+                    {doctorName && (
                       <div className="text-sm">
                         <span className="text-gray-600">Dr. </span>
                         <span className="font-medium text-gray-900">
-                          {prescription.doctorName}
+                          {doctorName}
                         </span>
                       </div>
                     )}
@@ -320,11 +326,11 @@ export default function PrescriptionsReviewPage() {
                     {formatDate(selectedPrescription.uploadedAt || selectedPrescription.createdAt)}
                   </p>
                 </div>
-                {selectedPrescription.doctorName && (
+                {(selectedPrescription.extractedData?.doctorName || selectedPrescription.doctorName) && (
                   <div>
                     <span className="text-gray-600">Doctor:</span>
                     <p className="font-medium text-gray-900">
-                      Dr. {selectedPrescription.doctorName}
+                      Dr. {selectedPrescription.extractedData?.doctorName || selectedPrescription.doctorName}
                     </p>
                   </div>
                 )}
@@ -332,7 +338,14 @@ export default function PrescriptionsReviewPage() {
             </div>
 
             {/* Extracted Data */}
-            {selectedPrescription.extractedData && selectedPrescription.extractedData.length > 0 && (
+            {(() => {
+              const extractedMedicines = Array.isArray(selectedPrescription.extractedData)
+                ? selectedPrescription.extractedData
+                : (selectedPrescription.extractedData?.medicines || []);
+
+              if (extractedMedicines.length === 0) return null;
+
+              return (
               <div>
                 <h4 className="mb-3 font-semibold text-gray-900">
                   Extracted Medications
@@ -343,14 +356,15 @@ export default function PrescriptionsReviewPage() {
                     { key: 'dosage', label: 'Dosage' },
                     { key: 'duration', label: 'Duration' },
                   ]}
-                  data={selectedPrescription.extractedData.map((item) => ({
+                  data={extractedMedicines.map((item) => ({
                     medicine: item.medicine || item.name || 'Unknown',
                     dosage: item.dosage || 'N/A',
                     duration: item.duration || 'N/A',
                   }))}
                 />
               </div>
-            )}
+              );
+            })()}
 
             {/* Actions */}
             <div className="flex gap-3">

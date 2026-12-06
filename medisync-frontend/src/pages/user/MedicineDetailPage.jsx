@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -29,11 +29,12 @@ import { Modal } from '../../components/ui/Modal';
 import { SearchInput } from '../../components/ui/SearchInput';
 import { Spinner } from '../../components/ui/Spinner';
 import useChatStore from '../../stores/chatStore';
+import { resolveMedicineImage } from '../../utils/medicineImages';
 
 const riskColorMap = {
-  LOW: 'success',
-  MEDIUM: 'warning',
-  HIGH: 'danger',
+  low: 'success',
+  medium: 'warning',
+  high: 'danger',
 };
 
 const typeIconMap = {
@@ -55,6 +56,7 @@ export default function MedicineDetailPage() {
   const [interactionModalOpen, setInteractionModalOpen] = useState(false);
   const [selectedMedicinesForCheck, setSelectedMedicinesForCheck] = useState([]);
   const [interactionSearch, setInteractionSearch] = useState('');
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
 
   // Fetch medicine details
   const { data: medicine, isLoading } = useQuery({
@@ -76,6 +78,10 @@ export default function MedicineDetailPage() {
     queryFn: () => medicineService.search(interactionSearch),
     enabled: interactionSearch.length > 2,
   });
+
+  useEffect(() => {
+    setImageLoadFailed(false);
+  }, [medicine?._id, medicine?.imageUrl]);
 
   const handleQuantityChange = (delta) => {
     setQuantity((prev) => Math.max(1, prev + delta));
@@ -125,7 +131,9 @@ export default function MedicineDetailPage() {
     );
   }
 
-  const TypeIcon = typeIconMap[medicine.type] || Pill;
+  const TypeIcon = typeIconMap[medicine.form] || typeIconMap[medicine.type] || Pill;
+  const stockQuantity = Number(medicine.stockQuantity || medicine.stock || 0);
+  const displayForm = medicine.form || medicine.type || 'unit';
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
@@ -158,10 +166,23 @@ export default function MedicineDetailPage() {
         {/* LEFT COLUMN - 40% */}
         <div className="lg:col-span-2">
           <Card className="sticky top-24">
-            {/* Large Icon */}
-            <div className="flex justify-center p-8">
-              <div className="flex h-32 w-32 items-center justify-center rounded-full bg-brand-blue/10">
-                <TypeIcon className="h-20 w-20 text-brand-blue" />
+            {/* Main Product Image */}
+            <div className="flex justify-center p-6">
+              <div className="h-72 w-full overflow-hidden rounded-2xl bg-gray-100">
+                {!imageLoadFailed ? (
+                  <img
+                    src={resolveMedicineImage(medicine)}
+                    alt={medicine.name}
+                    className="h-full w-full object-contain"
+                    onError={() => setImageLoadFailed(true)}
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center">
+                    <div className="flex h-32 w-32 items-center justify-center rounded-full bg-brand-blue/10">
+                      <TypeIcon className="h-20 w-20 text-brand-blue" />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -234,8 +255,8 @@ export default function MedicineDetailPage() {
               {medicine.drugClass && (
                 <Badge variant="secondary">{medicine.drugClass}</Badge>
               )}
-              {medicine.type && (
-                <Badge variant="secondary">{medicine.type}</Badge>
+              {displayForm && (
+                <Badge variant="secondary">{displayForm}</Badge>
               )}
               {medicine.category && (
                 <Badge variant="secondary">{medicine.category}</Badge>
@@ -248,14 +269,14 @@ export default function MedicineDetailPage() {
                 <span className="text-4xl font-bold text-black">
                   ₹{medicine.price}
                 </span>
-                <span className="text-gray-600">per {medicine.type}</span>
+                <span className="text-gray-600">per {displayForm}</span>
               </div>
             </div>
 
             {/* Stock Status */}
             <div className="mb-4">
-              {medicine.stock > 0 ? (
-                <Badge variant="success">✓ {medicine.stock} units in stock</Badge>
+              {stockQuantity > 0 ? (
+                <Badge variant="success">✓ {stockQuantity} units in stock</Badge>
               ) : (
                 <Badge variant="danger">Out of stock</Badge>
               )}
@@ -282,7 +303,7 @@ export default function MedicineDetailPage() {
             {/* Risk Level */}
             {medicine.riskLevel && (
               <div className="mb-6">
-                <Badge variant={riskColorMap[medicine.riskLevel] || 'secondary'}>
+                <Badge variant={riskColorMap[String(medicine.riskLevel || '').toLowerCase()] || 'secondary'}>
                   {medicine.riskLevel} RISK
                 </Badge>
               </div>
@@ -390,7 +411,7 @@ export default function MedicineDetailPage() {
                       size="sm"
                       icon={Plus}
                       onClick={() => handleQuantityChange(1)}
-                      disabled={quantity >= medicine.stock}
+                      disabled={quantity >= stockQuantity}
                     />
                   </div>
                 </div>
@@ -400,7 +421,7 @@ export default function MedicineDetailPage() {
                   variant="success"
                   fullWidth
                   onClick={handleStartOrder}
-                  disabled={medicine.stock === 0}
+                  disabled={stockQuantity === 0}
                 >
                   Start Order in Chat
                 </Button>

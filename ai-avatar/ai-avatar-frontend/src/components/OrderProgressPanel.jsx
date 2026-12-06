@@ -630,6 +630,10 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange, isL
 
   const addToCart = (overrideQty) => {
     if (!selectedMed) return;
+    if (selectedMed.prescriptionRequired) {
+      setOrderError('This medicine requires a valid prescription. Please upload your prescription first, then continue checkout.');
+      return;
+    }
     const qty = (overrideQty !== undefined && overrideQty >= 1) ? overrideQty : quantity;
     setCartItems(prev => {
       const existing = prev.find(i => i.medicine._id === selectedMed._id);
@@ -837,6 +841,7 @@ export function OrderProgressPanel({ transcript, lastMessage, onStateChange, isL
             onQuantityChange={setQuantity}
             onAddToCart={addToCart}
             onCancel={() => setSubStep(1)}
+            orderError={orderError}
           />
         )}
         {subStep === 2 && !selectedMed && (
@@ -1187,7 +1192,7 @@ function MedicineSelectionStep({ featuredMeds, featuredLoading, showSearch, sear
   );
 }
 
-function QuantityStep({ medicine, quantity, onQuantityChange, onAddToCart, onCancel }) {
+function QuantityStep({ medicine, quantity, onQuantityChange, onAddToCart, onCancel, orderError }) {
   const total = parseFloat((quantity * medicine.price).toFixed(2));
   return (
     <div style={{ paddingTop: 10 }}>
@@ -1212,11 +1217,40 @@ function QuantityStep({ medicine, quantity, onQuantityChange, onAddToCart, onCan
         </div>
       </div>
 
+      {medicine.prescriptionRequired && (
+        <div style={{
+          background: 'rgba(248,113,113,0.12)',
+          border: '1px solid rgba(248,113,113,0.35)',
+          borderRadius: 8,
+          padding: '8px 10px',
+          color: '#fca5a5',
+          fontSize: 11,
+          marginBottom: 10,
+          lineHeight: 1.5,
+        }}>
+          Prescription required for this medicine. Please upload and validate your prescription before adding to cart.
+          <div style={{ marginTop: 6 }}>
+            <a
+              href={`${MAIN_FRONTEND}/prescriptions`}
+              target="_blank"
+              rel="noreferrer"
+              style={{ color: '#fde68a', fontSize: 11, fontWeight: 700, textDecoration: 'underline' }}
+            >
+              Open Prescription Upload
+            </a>
+          </div>
+        </div>
+      )}
+
+      {orderError && (
+        <div style={{ color: '#f87171', fontSize: 11, marginBottom: 8 }}>{orderError}</div>
+      )}
+
       <div style={{ display: 'flex', gap: 8 }}>
         <button onClick={onCancel} style={{ ...actionBtnStyle, background: 'rgba(255,80,80,0.15)', color: '#ff8080', border: '1px solid rgba(255,80,80,0.3)', flex: 1 }}>
           Cancel
         </button>
-        <button onClick={onAddToCart} style={{ ...actionBtnStyle, background: 'linear-gradient(135deg,#22c55e,#16a34a)', color: '#fff', flex: 2 }}>
+        <button onClick={onAddToCart} disabled={medicine.prescriptionRequired} style={{ ...actionBtnStyle, background: 'linear-gradient(135deg,#22c55e,#16a34a)', color: '#fff', flex: 2, opacity: medicine.prescriptionRequired ? 0.55 : 1, cursor: medicine.prescriptionRequired ? 'not-allowed' : 'pointer' }}>
           🛒 Add to Cart
         </button>
       </div>

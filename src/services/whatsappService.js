@@ -26,13 +26,41 @@ function getTwilioClient() {
 }
 
 /**
- * Send invoice via WhatsApp
+ * Format phone number for WhatsApp (Twilio format)
+ */
+function formatWhatsAppNumber(phone) {
+  let toNumber = phone;
+  if (!toNumber.startsWith('whatsapp:')) {
+    toNumber = toNumber.replace(/[\s\-()]/g, '');
+    if (!toNumber.startsWith('+')) {
+      if (toNumber.length === 10) {
+        toNumber = `+91${toNumber}`;
+      } else {
+        toNumber = `+${toNumber}`;
+      }
+    }
+    toNumber = `whatsapp:${toNumber}`;
+  }
+  return toNumber;
+}
+
+/**
+ * Send invoice via WhatsApp with full order details + invoice image
  * @param {string} userPhone - User's phone number (format: +91XXXXXXXXXX)
  * @param {string} orderId - Order ID
- * @param {string} invoiceUrl - Public URL to download invoice
+ * @param {string} invoiceUrl - Public URL to download/view invoice image
+ * @param {Object} [orderDetails] - Full order details for rich message
+ * @param {Array}  [orderDetails.items] - [{name, quantity, price}]
+ * @param {number} [orderDetails.subtotal]
+ * @param {number} [orderDetails.gst]
+ * @param {number} [orderDetails.deliveryCharge]
+ * @param {number} [orderDetails.total]
+ * @param {string} [orderDetails.paymentMethod]
+ * @param {string} [orderDetails.deliveryOption]
+ * @param {string} [orderDetails.customerName]
  * @returns {Promise<Object>} - Twilio message response
  */
-async function sendInvoiceWhatsApp(userPhone, orderId, invoiceUrl) {
+async function sendInvoiceWhatsApp(userPhone, orderId, invoiceUrl, orderDetails = {}) {
   try {
     const client = getTwilioClient();
     
@@ -42,40 +70,51 @@ async function sendInvoiceWhatsApp(userPhone, orderId, invoiceUrl) {
     }
     
     const fromNumber = process.env.TWILIO_WHATSAPP_NUMBER || 'whatsapp:+14155238886';
+    const toNumber = formatWhatsAppNumber(userPhone);
     
-    // Format user phone number for WhatsApp
-    let toNumber = userPhone;
-    if (!toNumber.startsWith('whatsapp:')) {
-      // Remove any spaces, dashes, or special characters except +
-      toNumber = toNumber.replace(/[\s\-()]/g, '');
-      
-      // If number doesn't start with +, add country code (India +91)
-      if (!toNumber.startsWith('+')) {
-        // If 10 digit number (no country code), add +91
-        if (toNumber.length === 10) {
-          toNumber = `+91${toNumber}`;
-        } else if (!toNumber.startsWith('+')) {
-          // Already has some prefix, just add +
-          toNumber = `+${toNumber}`;
-        }
-      }
-      toNumber = `whatsapp:${toNumber}`;
+    // Build rich order details message
+    const { items, subtotal, gst, deliveryCharge, total, paymentMethod, deliveryOption, customerName } = orderDetails;
+
+    let itemsText = '';
+    if (items && items.length > 0) {
+      itemsText = items.map((item, i) => {
+        const itemTotal = (item.price * item.quantity).toFixed(2);
+        return `  ${i + 1}. ${item.name} × ${item.quantity} — ₹${itemTotal}`;
+      }).join('\n');
     }
-    
+
+    const paymentLabel = paymentMethod === 'cod' ? 'Cash on Delivery' : paymentMethod === 'razorpay' ? 'Razorpay (Online)' : paymentMethod || 'Online';
+    const deliveryLabel = deliveryOption === 'urgent' ? 'Urgent (24h)' : deliveryOption === 'express' ? 'Express (1-2 days)' : 'Standard (3-5 days)';
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+
     const message = `🎉 *Payment Successful!*
 
-Your order *${orderId}* has been confirmed.
+Hello ${customerName || 'Customer'}, your order has been confirmed!
 
-📄 *Invoice Details:*
-View your invoice here: ${invoiceUrl}
+🆔 *Order ID:* ${orderId}
+
+🛒 *Order Items:*
+${itemsText || '  (See attached invoice for details)'}
+
+💰 *Price Breakdown:*
+  Subtotal: ₹${subtotal?.toFixed(2) || '—'}
+  GST (12%): ₹${gst?.toFixed(2) || '—'}
+  Delivery: ₹${deliveryCharge?.toFixed(2) || '0.00'}
+  ─────────────
+  *Total: ₹${total?.toFixed(2) || '—'}*
+
+💳 *Payment:* ${paymentLabel}
+🚚 *Delivery:* ${deliveryLabel}
+
+📄 *Invoice:* ${invoiceUrl || 'Will be sent shortly'}
+🔗 *Track Order:* ${frontendUrl}/orders/${orderId}
 
 💊 Your medicines will be delivered soon!
 
-Thank you for choosing MediSync Pharmacy! 🏥
-
+Thank you for choosing KlugMed Pharmacy! 🏥
 _For any queries, contact our support team._`;
 
-    console.log('📱 [WHATSAPP] Sending invoice to:', toNumber);
+    console.log('📱 [WHATSAPP] Sending order details + invoice to:', toNumber);
     
     const messagePayload = {
       from: fromNumber,
@@ -83,8 +122,8 @@ _For any queries, contact our support team._`;
       body: message,
     };
 
-    // If we have a media URL (invoice image from Cloudinary), attach it
-    if (invoiceUrl && (invoiceUrl.includes('cloudinary') || invoiceUrl.includes('res.cloudinary'))) {
+    // Attach invoice image if available (Cloudinary or any public URL)
+    if (invoiceUrl && (invoiceUrl.startsWith('http://') || invoiceUrl.startsWith('https://'))) {
       messagePayload.mediaUrl = [invoiceUrl];
       console.log('🖼️ [WHATSAPP] Attaching invoice image:', invoiceUrl);
     }
@@ -108,7 +147,16 @@ _For any queries, contact our support team._`;
  * @param {string} message - Custom message
  * @returns {Promise<Object>}
  */
-async function sendOrderStatusWhatsApp(userPhone, orderId, status, message) {
+/**
+ * Send order status update via WhatsApp (with optional invoice image)
+ * @param {string} userPhone - User's phone number
+ * @param {string} orderId - Order ID
+ * @param {string} status - Order status
+ * @param {string} message - Custom message
+ * @param {string} [invoiceImageUrl] - Optional invoice image URL to attach
+ * @returns {Promise<Object>}
+ */
+async function sendOrderStatusWhatsApp(userPhone, orderId, status, message, invoiceImageUrl) {
   try {
     const client = getTwilioClient();
     
@@ -117,24 +165,7 @@ async function sendOrderStatusWhatsApp(userPhone, orderId, status, message) {
     }
     
     const fromNumber = process.env.TWILIO_WHATSAPP_NUMBER || 'whatsapp:+14155238886';
-    let toNumber = userPhone;
-    
-    if (!toNumber.startsWith('whatsapp:')) {
-      // Remove any spaces, dashes, or special characters except +
-      toNumber = toNumber.replace(/[\s\-()]/g, '');
-      
-      // If number doesn't start with +, add country code (India +91)
-      if (!toNumber.startsWith('+')) {
-        // If 10 digit number (no country code), add +91
-        if (toNumber.length === 10) {
-          toNumber = `+91${toNumber}`;
-        } else if (!toNumber.startsWith('+')) {
-          // Already has some prefix, just add +
-          toNumber = `+${toNumber}`;
-        }
-      }
-      toNumber = `whatsapp:${toNumber}`;
-    }
+    const toNumber = formatWhatsAppNumber(userPhone);
     
     const statusEmojis = {
       approved: '✅',
@@ -145,6 +176,7 @@ async function sendOrderStatusWhatsApp(userPhone, orderId, status, message) {
     };
     
     const emoji = statusEmojis[status] || '📋';
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
     
     const whatsappMessage = `${emoji} *Order Update*
 
@@ -153,15 +185,23 @@ Status: *${status.toUpperCase()}*
 
 ${message}
 
-Track your order: ${process.env.FRONTEND_URL || 'http://localhost:5173'}/orders/${orderId}
+🔗 Track your order: ${frontendUrl}/orders/${orderId}
 
-_MediSync Pharmacy_`;
+_KlugMed Pharmacy_`;
 
-    const response = await client.messages.create({
+    const payload = {
       from: fromNumber,
       to: toNumber,
       body: whatsappMessage,
-    });
+    };
+
+    // Attach invoice image if provided
+    if (invoiceImageUrl && (invoiceImageUrl.startsWith('http://') || invoiceImageUrl.startsWith('https://'))) {
+      payload.mediaUrl = [invoiceImageUrl];
+      console.log('🖼️ [WHATSAPP] Attaching image to status update:', invoiceImageUrl);
+    }
+
+    const response = await client.messages.create(payload);
     
     console.log('✅ [WHATSAPP] Status update sent:', response.sid);
     return response;

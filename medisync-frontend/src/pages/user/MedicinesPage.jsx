@@ -30,31 +30,12 @@ import {
 import { PrescriptionUploadModal } from '../../components/ui/PrescriptionUploadModal';
 import { UltraMathBackground, MedicinesBackground } from '../../components/ui';
 import { medicineService } from '../../services/medicine.service';
+import { getMedicineFallbackImage, resolveMedicineImage } from '../../utils/medicineImages';
 import useCartStore from '../../stores/cartStore';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 
 const LIMIT = 12;
-
-// Image mapping based on category
-const getCategoryImage = (category, imageUrl) => {
-  if (imageUrl) return imageUrl;
-  
-  const categoryImages = {
-    'Antibiotic': '/images/pexels-byb-byb-412101727-19471013.jpg',
-    'Pain relief': '/images/pexels-karola-g-4047000.jpg',
-    'Supplements': '/images/three-different-colored-supplement-bottles-row.jpg',
-    'Vitamins & Supplements': '/images/three-different-colored-supplement-bottles-row.jpg',
-    'Dermacare': '/images/medicines-palm-hand.jpg',
-    'Skin Care': '/images/medicines-palm-hand.jpg',
-    'Cardiac care': '/images/pexels-byb-byb-412101727-19471013.jpg',
-    'Wellness': '/images/three-different-colored-supplement-bottles-row.jpg',
-    'Eye Care': '/images/pexels-karola-g-4047000.jpg',
-    'Personal Care': '/images/medicines-palm-hand.jpg',
-  };
-  
-  return categoryImages[category] || '/images/pexels-karola-g-4047000.jpg';
-};
 
 // Format date for display
 const formatDate = (dateStr) => {
@@ -425,9 +406,14 @@ export default function MedicinesPage() {
                       {/* Image Container */}
                       <div className="relative overflow-hidden h-48 bg-gradient-to-br from-gray-100 to-gray-50">
                         <img
-                          src={getCategoryImage(medicine.category, medicine.imageUrl || medicine.image)}
+                          src={resolveMedicineImage(medicine)}
                           alt={medicine.name}
                           className="h-full w-full object-cover group-hover:scale-110 transition-transform duration-300"
+                          loading="lazy"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = getMedicineFallbackImage(medicine.category);
+                          }}
                         />
                         {(medicine.rxRequired || medicine.prescriptionRequired) && (
                           <Badge className="absolute left-3 top-3 bg-red-500/90 text-gray-900 font-semibold border-0">

@@ -538,6 +538,7 @@ export function useOrderFlow() {
   const [deliveryOption, setDeliveryOption] = useState(null);
   const [deliveryCharge, setDeliveryCharge] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState(null);
+  const [prescriptionId, setPrescriptionId] = useState(null);
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [orderResult, setOrderResult] = useState(null);
 
@@ -568,6 +569,13 @@ export function useOrderFlow() {
 
   // Handle medicine selection
   const handleMedicineSelect = useCallback((medicine) => {
+    if (medicine?.prescriptionRequired) {
+      return {
+        type: 'prescription_required',
+        medicineName: medicine.name,
+        text: `${medicine.name} requires a valid prescription. Please upload your prescription in chat, then I will continue the prescription flow.`
+      };
+    }
     setSelectedMedicine(medicine);
     setStep(STEPS.QUANTITY);
     return { type: 'user_action', text: `Selected: ${medicine.name}` };
@@ -596,6 +604,13 @@ export function useOrderFlow() {
   // Add to cart
   const handleAddToCart = useCallback((quantity) => {
     if (!selectedMedicine) return;
+    if (selectedMedicine?.prescriptionRequired) {
+      return {
+        type: 'prescription_required',
+        medicineName: selectedMedicine.name,
+        text: `${selectedMedicine.name} requires a valid prescription. Please upload your prescription in chat, then I will continue the prescription flow.`
+      };
+    }
     const item = {
       ...selectedMedicine,
       quantity,
@@ -666,12 +681,20 @@ export function useOrderFlow() {
         quantity: item.quantity,
       }));
 
-      const result = await orderAutomationService.createOrder({
-        items,
-        shippingAddress: address,
-        paymentMethod,
-        deliveryOption,
-      });
+      const result = paymentMethod === 'razorpay'
+        ? await orderAutomationService.initRazorpayPayment({
+            items,
+            shippingAddress: address,
+            deliveryOption,
+            prescriptionId,
+          })
+        : await orderAutomationService.createOrder({
+            items,
+            shippingAddress: address,
+            paymentMethod,
+            deliveryOption,
+            prescriptionId,
+          });
 
       setOrderResult(result);
 
@@ -689,14 +712,29 @@ export function useOrderFlow() {
       return result;
     } catch (err) {
       console.error('Order creation failed:', err);
-      toast.error(err?.response?.data?.message || 'Failed to create order');
+      const errorMessage = err?.response?.data?.message || 'Failed to create order';
+      if (/prescription/i.test(errorMessage)) {
+        return {
+          requiresPrescription: true,
+          type: 'prescription_required',
+          message: errorMessage,
+        };
+      }
+      toast.error(errorMessage);
+      return null;
     } finally {
       setIsCreatingOrder(false);
     }
-  }, [cartItems, address, paymentMethod, deliveryOption]);
+  }, [cartItems, address, paymentMethod, deliveryOption, prescriptionId]);
 
   // Open Razorpay
   const openRazorpay = useCallback((orderData) => {
+    if (!orderData?.razorpayOrderId) {
+      toast.error('Unable to initialize Razorpay order. Please try again.');
+      setStep(STEPS.SUMMARY);
+      return;
+    }
+
     const options = {
       key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_SK3yNBLIFAKi90',
       amount: Math.round(orderData.total * 100),
@@ -708,6 +746,7 @@ export function useOrderFlow() {
         try {
           await orderAutomationService.confirmPayment({
             orderId: orderData.orderId,
+            orderDbId: orderData.orderDbId,
             razorpayPaymentId: response.razorpay_payment_id,
             razorpayOrderId: response.razorpay_order_id,
             razorpaySignature: response.razorpay_signature,
@@ -715,9 +754,10 @@ export function useOrderFlow() {
           toast.success('Payment successful!');
           setStep(STEPS.POST_ORDER);
         } catch (err) {
-          toast.error('Payment confirmation failed');
+          const message = err?.response?.data?.error?.message || err?.response?.data?.message || 'Payment confirmation failed';
+          toast.error(message);
           console.error('Payment confirmation error:', err);
-          setStep(STEPS.POST_ORDER); // Still show as success since payment went through
+          setStep(STEPS.SUMMARY);
         }
       },
       prefill: {
@@ -730,9 +770,8 @@ export function useOrderFlow() {
       },
       modal: {
         ondismiss: () => {
-          // User closed Razorpay without paying — treat as COD fallback
-          toast.error('Payment cancelled. Order will be processed as Cash on Delivery.');
-          setStep(STEPS.POST_ORDER);
+          toast.error('Payment cancelled. Please complete Razorpay payment to confirm the order.');
+          setStep(STEPS.SUMMARY);
         },
       },
     };
@@ -741,8 +780,8 @@ export function useOrderFlow() {
       const rzp = new window.Razorpay(options);
       rzp.open();
     } else {
-      toast.error('Razorpay not loaded. Order placed as COD.');
-      setStep(STEPS.POST_ORDER);
+      toast.error('Razorpay not loaded. Please try online payment again.');
+      setStep(STEPS.SUMMARY);
     }
   }, [address]);
 
@@ -756,6 +795,7 @@ export function useOrderFlow() {
     setDeliveryOption(null);
     setDeliveryCharge(0);
     setPaymentMethod(null);
+    setPrescriptionId(null);
     setOrderResult(null);
   }, []);
 
@@ -787,8 +827,10 @@ export function useOrderFlow() {
     deliveryOption,
     deliveryCharge,
     paymentMethod,
+    prescriptionId,
     isCreatingOrder,
     orderResult,
+    setPrescriptionId,
     handleGreetingSelect,
     handleMedicineSelect,
     handleOtherSearch,

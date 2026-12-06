@@ -6,22 +6,211 @@
 
 const axios = require('axios');
 const Medicine = require('../models/Medicine');
+const Doctor = require('../models/Doctor');
 
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'mistral';
+
+function toSafeString(value) {
+  if (typeof value === 'string') return value.trim();
+  if (value === null || value === undefined) return '';
+  return String(value).trim();
+}
+
+function parseAge(age) {
+  const n = Number.parseInt(age, 10);
+  if (!Number.isFinite(n) || n <= 0) return 25;
+  return n;
+}
+
+function normalizeCity(value) {
+  return toSafeString(value).toLowerCase();
+}
+
+function inferSpecializations(symptoms) {
+  const text = toSafeString(symptoms).toLowerCase();
+  const map = [
+    { re: /skin|rash|itch|eczema|acne/, spec: 'Dermatologist' },
+    { re: /cough|cold|flu|fever|infection|throat/, spec: 'General Physician' },
+    { re: /chest|breathing|asthma|wheeze|lung/, spec: 'Pulmonologist' },
+    { re: /stomach|acidity|gas|bloating|vomit|diarr/, spec: 'Gastroenterologist' },
+    { re: /joint|back pain|muscle pain|bone|sprain/, spec: 'Orthopedic' },
+    { re: /anxiety|stress|sleep|insomnia|depression/, spec: 'Psychiatrist' },
+    { re: /tooth|dental|gum|teeth/, spec: 'Dentist' },
+    { re: /eye|vision|blur/, spec: 'Ophthalmologist' },
+    { re: /ear|hearing/, spec: 'ENT Specialist' },
+  ];
+
+  const matches = map.filter((m) => m.re.test(text)).map((m) => m.spec);
+  if (matches.length === 0) return ['General Physician'];
+  return Array.from(new Set(matches)).slice(0, 2);
+}
+
+async function suggestDoctors(symptoms, options = {}) {
+  try {
+    const requestedCity = normalizeCity(options.userCity);
+    const preferredSpecializations = inferSpecializations(symptoms);
+
+    let doctors = await Doctor.find({
+      isActive: true,
+      ...(requestedCity ? { city: { $regex: new RegExp(`^${escapeRegex(requestedCity)}$`, 'i') } } : {}),
+      specialization: { $in: preferredSpecializations },
+    })
+      .sort({ rating: -1, experienceYears: -1 })
+      .limit(4)
+      .lean();
+
+    if (!doctors.length && requestedCity) {
+      doctors = await Doctor.find({
+        isActive: true,
+        city: { $regex: new RegExp(`^${escapeRegex(requestedCity)}$`, 'i') },
+      })
+        .sort({ rating: -1, experienceYears: -1 })
+        .limit(4)
+        .lean();
+    }
+
+    if (!doctors.length) {
+      doctors = await Doctor.find({
+        isActive: true,
+        specialization: { $in: preferredSpecializations },
+      })
+        .sort({ rating: -1, experienceYears: -1 })
+        .limit(4)
+        .lean();
+    }
+
+    if (!doctors.length) {
+      doctors = await Doctor.find({ isActive: true })
+        .sort({ rating: -1, experienceYears: -1 })
+        .limit(4)
+        .lean();
+    }
+
+    const mapped = doctors.map((doc) => ({
+      id: doc._id,
+      name: doc.name,
+      specialization: doc.specialization,
+      qualification: doc.qualification,
+      experienceYears: doc.experienceYears,
+      contactNumber: doc.contactNumber,
+      clinicName: doc.clinicName,
+      location: doc.location,
+      city: doc.city,
+      state: doc.state,
+      consultationFee: doc.consultationFee,
+      availableDays: doc.availableDays || [],
+      availableTime: doc.availableTime || '',
+      rating: doc.rating,
+      isInUserCity: requestedCity && normalizeCity(doc.city) === requestedCity,
+    }));
+
+    return {
+      doctors: mapped,
+      doctorContext: {
+        requestedCity: requestedCity || null,
+        foundInRequestedCity: mapped.some((d) => d.isInUserCity),
+      },
+    };
+  } catch (err) {
+    console.error('[SymptomConsult] Doctor suggestion error:', err.message);
+    return {
+      doctors: [],
+      doctorContext: {
+        requestedCity: normalizeCity(options.userCity) || null,
+        foundInRequestedCity: false,
+      },
+    };
+  }
+}
+
+function buildRuleBasedSuggestion(symptoms, age, allergies) {
+  const text = toSafeString(symptoms).toLowerCase();
+  const allergyText = toSafeString(allergies).toLowerCase();
+  const isChild = age < 12;
+
+  const suggestions = [];
+
+  if (/fever|temperature|headache|body pain|pain/.test(text)) {
+    suggestions.push({
+      name: 'Paracetamol',
+      dosage: isChild ? '120mg/5ml' : '500mg',
+      form: isChild ? 'syrup' : 'tablet',
+      frequency: 'twice daily',
+      duration: '3 days',
+      when_to_eat: 'after food',
+      purpose: 'Helps reduce fever and body pain',
+      age_note: isChild ? 'Use pediatric syrup dosing by age/weight.' : 'Use standard adult dose.',
+      quantity: isChild ? 1 : 6,
+    });
+  }
+
+  if (/cold|cough|sneez|runny nose|allergy|throat/.test(text)) {
+    suggestions.push({
+      name: 'Cetirizine',
+      dosage: isChild ? '5mg' : '10mg',
+      form: isChild ? 'syrup' : 'tablet',
+      frequency: 'once daily at night',
+      duration: '3 days',
+      when_to_eat: 'after food',
+      purpose: 'Helps with cold-related allergy symptoms and sneezing',
+      age_note: isChild ? 'Use pediatric formulation.' : 'May cause mild drowsiness.',
+      quantity: isChild ? 1 : 3,
+    });
+  }
+
+  if (/acidity|gas|gastric|heartburn/.test(text)) {
+    suggestions.push({
+      name: 'Antacid',
+      dosage: '10ml',
+      form: 'syrup',
+      frequency: 'twice daily',
+      duration: '3 days',
+      when_to_eat: 'after food',
+      purpose: 'Relieves acidity and heartburn',
+      age_note: 'Use as directed on label.',
+      quantity: 1,
+    });
+  }
+
+  const filtered = suggestions.filter((med) => {
+    const medName = (med.name || '').toLowerCase();
+    return !(allergyText && allergyText !== 'none' && allergyText !== 'no' && medName.includes(allergyText));
+  });
+
+  if (filtered.length === 0) {
+    return {
+      assessment: 'Could not confidently suggest medicines from symptoms alone.',
+      medicines: [],
+      general_advice: 'Please stay hydrated, rest, and consult a doctor for a proper diagnosis.',
+      when_to_see_doctor: 'See a doctor if symptoms are severe, worsen, or continue beyond 2-3 days.',
+    };
+  }
+
+  return {
+    assessment: 'Temporary suggestions generated in fallback mode based on symptom keywords.',
+    medicines: filtered.slice(0, 3),
+    general_advice: 'Monitor symptoms, drink fluids, and avoid self-medication for severe conditions.',
+    when_to_see_doctor: 'Consult a doctor immediately for high fever, breathing issues, chest pain, or persistent symptoms.',
+  };
+}
 
 /**
  * Step 1: Get medicine suggestions from Ollama based on symptoms + age + allergies
  */
 async function suggestMedicines(symptoms, age, allergies) {
-  const allergyText = allergies && allergies.toLowerCase() !== 'none' && allergies.toLowerCase() !== 'no'
-    ? `Patient has the following allergies: ${allergies}. Do NOT suggest any medicine that could trigger these allergies.`
+  const safeSymptoms = toSafeString(symptoms);
+  const safeAllergies = toSafeString(allergies);
+  const safeAge = parseAge(age);
+
+  const allergyText = safeAllergies && safeAllergies.toLowerCase() !== 'none' && safeAllergies.toLowerCase() !== 'no'
+    ? `Patient has the following allergies: ${safeAllergies}. Do NOT suggest any medicine that could trigger these allergies.`
     : 'Patient has no known allergies.';
 
   const prompt = `You are an experienced pharmacist assistant. A patient has come with the following details:
 
-**Symptoms:** ${symptoms}
-**Age:** ${age} years old
+**Symptoms:** ${safeSymptoms}
+**Age:** ${safeAge} years old
 **Allergies:** ${allergyText}
 
 Based on these symptoms and the patient's age, suggest appropriate over-the-counter medicines. Consider age-appropriate dosages.
@@ -84,7 +273,7 @@ Suggest 2-4 medicines maximum. Be practical and suggest commonly available medic
     }
   } catch (err) {
     console.error('[SymptomConsult] Ollama error:', err.message);
-    throw new Error('AI consultation service is currently unavailable. Please try again later.');
+    return buildRuleBasedSuggestion(safeSymptoms, safeAge, safeAllergies);
   }
 }
 
@@ -206,9 +395,10 @@ async function matchInventory(suggestedMedicines) {
 /**
  * Main pipeline: Symptoms + Age + Allergies → Ollama Suggestion → Inventory Match
  */
-async function processSymptomConsultation(symptoms, age, allergies) {
+async function processSymptomConsultation(symptoms, age, allergies, options = {}) {
   // Step 1: Get medicine suggestions from Ollama
   const suggestion = await suggestMedicines(symptoms, age, allergies);
+  const { doctors, doctorContext } = await suggestDoctors(symptoms, options);
 
   if (!suggestion.medicines || suggestion.medicines.length === 0) {
     return {
@@ -219,6 +409,8 @@ async function processSymptomConsultation(symptoms, age, allergies) {
       unavailable: [],
       generalAdvice: suggestion.general_advice || '',
       whenToSeeDoctor: suggestion.when_to_see_doctor || '',
+      doctors,
+      doctorContext,
     };
   }
 
@@ -233,6 +425,8 @@ async function processSymptomConsultation(symptoms, age, allergies) {
     unavailable,
     generalAdvice: suggestion.general_advice || '',
     whenToSeeDoctor: suggestion.when_to_see_doctor || '',
+    doctors,
+    doctorContext,
   };
 }
 
@@ -253,5 +447,6 @@ function escapeRegex(str) {
 module.exports = {
   suggestMedicines,
   matchInventory,
+  suggestDoctors,
   processSymptomConsultation,
 };

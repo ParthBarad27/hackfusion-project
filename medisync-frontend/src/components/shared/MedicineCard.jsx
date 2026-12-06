@@ -1,39 +1,21 @@
 import {
-  Activity,
   Calendar,
-  Circle,
-  Droplet,
   Eye,
-  Package,
-  Pill,
-  Sparkles,
 } from 'lucide-react';
 import clsx from 'clsx';
 import { Badge, Button, Card } from '../ui';
 import useChatStore from '../../stores/chatStore';
-
-const iconMap = {
-  tablet: { icon: Pill, className: 'bg-brand.green/20 text-brand.green' },
-  capsule: { icon: Circle, className: 'bg-blue-100 text-blue-500' },
-  syrup: { icon: Droplet, className: 'bg-brand.blueLight/20 text-brand.blueLight' },
-  injection: { icon: Activity, className: 'bg-brand.blue/20 text-brand.blue' },
-  cream: { icon: Sparkles, className: 'bg-purple-100 text-purple-500' },
-  drops: { icon: Eye, className: 'bg-teal-100 text-teal-500' },
-  default: { icon: Package, className: 'bg-gray-100 text-gray-500' },
-};
+import { getMedicineFallbackImage, resolveMedicineImage } from '../../utils/medicineImages';
 
 const sizeMap = {
   sm: {
     card: 'p-4',
-    icon: 'h-10 w-10',
   },
   md: {
     card: 'p-5',
-    icon: 'h-12 w-12',
   },
   lg: {
     card: 'p-6',
-    icon: 'h-16 w-16',
   },
 };
 
@@ -51,9 +33,6 @@ export function MedicineCard({
   onView,
 }) {
   const { openChat, setDraftMessage } = useChatStore();
-  const typeKey = String(medicine?.form || medicine?.type || 'default').toLowerCase();
-  const iconConfig = iconMap[typeKey] || iconMap.default;
-  const Icon = iconConfig.icon;
   const sizeConfig = sizeMap[size] || sizeMap.md;
   const stockLabel = String(medicine?.stock || medicine?.availability || 'In Stock').toLowerCase();
   const stockClass = stockStyles[stockLabel] || 'bg-green-100 text-green-700';
@@ -85,16 +64,17 @@ export function MedicineCard({
           Rx
         </span>
       )}
-      <div className="flex justify-center">
-        <div
-          className={clsx(
-            'flex items-center justify-center rounded-full',
-            iconConfig.className,
-            sizeConfig.icon,
-          )}
-        >
-          <Icon className="h-6 w-6" />
-        </div>
+      <div className="mx-auto h-28 w-full overflow-hidden rounded-xl bg-gray-100">
+        <img
+          src={resolveMedicineImage(medicine)}
+          alt={medicine?.name || 'Medicine image'}
+          className="h-full w-full object-cover"
+          loading="lazy"
+          onError={(e) => {
+            e.currentTarget.onerror = null;
+            e.currentTarget.src = getMedicineFallbackImage(medicine?.category);
+          }}
+        />
       </div>
       <div className="mt-4 space-y-1 text-center">
         <p className="text-sm font-semibold text-gray-900 truncate">{medicine?.name}</p>

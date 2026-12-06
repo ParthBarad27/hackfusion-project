@@ -115,7 +115,19 @@ const logAgentAction = async (agentName, action, input, output, metadata = {}) =
         action,
         input,
         output,
-        metadata.reasoning
+        metadata.reasoning,
+        {
+          userId: metadata.userId,
+          duration,
+          startTime: metadata.startTime,
+          success: metadata.success !== undefined ? metadata.success : true,
+          error: metadata.error || null,
+          confidence: metadata.confidence || null,
+          model: metadata.model || null,
+          decision: metadata.decision || null,
+          tags: metadata.tags || [],
+          metadata: metadata.metadata || null,
+        }
       );
 
       if (langfuseResult.success && langfuseResult.traceUrl) {

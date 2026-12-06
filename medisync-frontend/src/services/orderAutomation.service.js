@@ -28,18 +28,29 @@ export const orderAutomationService = {
       .then(res => unwrapData(res)),
 
   // Create automated order
-  createOrder: ({ items, shippingAddress, paymentMethod, deliveryOption }) =>
+  createOrder: ({ items, shippingAddress, paymentMethod, deliveryOption, prescriptionId }) =>
     api.post('/order-automation/order/create', {
       items,
       shippingAddress,
       paymentMethod,
       deliveryOption,
+      prescriptionId,
+    }).then(res => unwrapData(res)),
+
+  // Create order + Razorpay order for online payment flows
+  initRazorpayPayment: ({ items, shippingAddress, deliveryOption, prescriptionId }) =>
+    api.post('/order-automation/order/razorpay-init', {
+      items,
+      shippingAddress,
+      deliveryOption,
+      prescriptionId,
     }).then(res => unwrapData(res)),
 
   // Confirm payment after Razorpay success
-  confirmPayment: ({ orderId, razorpayPaymentId, razorpayOrderId, razorpaySignature }) =>
+  confirmPayment: ({ orderId, orderDbId, razorpayPaymentId, razorpayOrderId, razorpaySignature }) =>
     api.post('/order-automation/order/confirm-payment', {
       orderId,
+      orderDbId,
       razorpayPaymentId,
       razorpayOrderId,
       razorpaySignature,

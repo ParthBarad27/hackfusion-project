@@ -27,10 +27,15 @@ const prescriptionSchema = new mongoose.Schema({
   },
   extractedData: {
     doctorName: String,
+    doctorAddress: String,
     registrationNo: String,
     hospitalName: String,
     date: Date,
     medicines: [{
+      medicineId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Medicine',
+      },
       name: String,
       dosage: String,
       frequency: String,

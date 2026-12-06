@@ -13,6 +13,134 @@ const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'mistral';
 
+const MEDICINE_ALIAS_MAP = {
+  pacimol: 'paracetamol',
+  pcm: 'paracetamol',
+  paracitamol: 'paracetamol',
+  alegra: 'allegra',
+  wysolon: 'wysolone',
+};
+
+const NON_MEDICINE_TOKENS = new Set([
+  'mono',
+  'dexa',
+  'vomir',
+  'na',
+  'n/a',
+  'nil',
+  'none',
+  'rx',
+  'tab',
+  'tablet',
+  'cap',
+  'capsule',
+]);
+
+function normalizeMedicineName(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\b\d+(?:\.\d+)?\s?(mg|ml|mcg|g)\b/g, ' ')
+    .replace(/[^a-z\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeForLookup(name) {
+  const normalized = normalizeMedicineName(name);
+  if (!normalized) return '';
+  const words = normalized.split(' ').filter(Boolean);
+  if (words.length === 0) return '';
+  const first = words[0];
+  return MEDICINE_ALIAS_MAP[first] || first;
+}
+
+function levenshteinDistance(a, b) {
+  const x = a || '';
+  const y = b || '';
+  const dp = Array.from({ length: x.length + 1 }, () => new Array(y.length + 1).fill(0));
+
+  for (let i = 0; i <= x.length; i++) dp[i][0] = i;
+  for (let j = 0; j <= y.length; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= x.length; i++) {
+    for (let j = 1; j <= y.length; j++) {
+      const cost = x[i - 1] === y[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
+    }
+  }
+
+  return dp[x.length][y.length];
+}
+
+function isLikelyNonMedicine(name) {
+  const base = normalizeForLookup(name);
+  if (!base) return true;
+  if (NON_MEDICINE_TOKENS.has(base)) return true;
+  if (base.length <= 3) return true;
+  return false;
+}
+
+async function findMedicineWithFallback(searchName) {
+  const normalized = normalizeForLookup(searchName);
+  if (!normalized) return null;
+
+  // 1) Exact match (case-insensitive)
+  let dbMed = await Medicine.findOne({
+    name: { $regex: new RegExp(`^${escapeRegex(normalized)}(?:\\s|$)`, 'i') },
+    isActive: true,
+  }).lean();
+
+  // 2) Contains match across name + genericName
+  if (!dbMed) {
+    dbMed = await Medicine.findOne({
+      $or: [
+        { name: { $regex: new RegExp(escapeRegex(normalized), 'i') } },
+        { genericName: { $regex: new RegExp(escapeRegex(normalized), 'i') } },
+      ],
+      isActive: true,
+    }).lean();
+  }
+
+  // 3) Fuzzy match in candidate set for common OCR typos
+  if (!dbMed) {
+    const prefix = normalized.slice(0, 3);
+    const candidates = await Medicine.find({
+      $or: [
+        { name: { $regex: new RegExp(`^${escapeRegex(prefix)}`, 'i') } },
+        { genericName: { $regex: new RegExp(`^${escapeRegex(prefix)}`, 'i') } },
+      ],
+      isActive: true,
+    })
+      .select('name genericName price stockQuantity dosage form prescriptionRequired category')
+      .limit(60)
+      .lean();
+
+    let best = null;
+    let bestScore = Infinity;
+    for (const c of candidates) {
+      const a = normalizeForLookup(c.name || '');
+      const b = normalizeForLookup(c.genericName || '');
+      const d1 = a ? levenshteinDistance(normalized, a) : 99;
+      const d2 = b ? levenshteinDistance(normalized, b) : 99;
+      const score = Math.min(d1, d2);
+      if (score < bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+
+    if (best && bestScore <= 2) {
+      dbMed = best;
+    }
+  }
+
+  return dbMed;
+}
+
 // Model fallback chain — tries each in order if one fails with rate limit/error
 const GEMINI_MODELS = [
   'gemini-2.5-flash-lite',
@@ -22,6 +150,76 @@ const GEMINI_MODELS = [
   'gemini-2.0-flash-lite',
   'gemini-2.0-flash-lite-001',
 ];
+
+function safeText(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function hasMeaningfulText(value) {
+  const normalized = safeText(value).toLowerCase();
+  if (!normalized) return false;
+  const invalid = ['n/a', 'na', 'none', 'null', 'not visible', 'unknown'];
+  return !invalid.includes(normalized);
+}
+
+function evaluatePrescriptionValidity(extracted) {
+  const doctorNameOk = hasMeaningfulText(extracted?.doctor_name);
+  const doctorAddressOk = hasMeaningfulText(extracted?.doctor_address);
+  const registrationOk = hasMeaningfulText(extracted?.registration_no);
+  const hospitalOk = hasMeaningfulText(extracted?.hospital_name);
+  const medicinesCount = Array.isArray(extracted?.medicines) ? extracted.medicines.length : 0;
+  const signaturePresent = Boolean(extracted?.signature_present);
+  const stampPresent = Boolean(extracted?.stamp_present);
+  const modelConfidence = Number(extracted?.confidence_score || 0);
+  const authenticityLikelihood = Number(extracted?.authenticity_likelihood || 0);
+
+  const missing = [];
+  const flagged = [];
+
+  if (!doctorNameOk) missing.push('Doctor name missing');
+  if (!(doctorAddressOk || registrationOk || hospitalOk)) {
+    missing.push('Doctor details missing (address/registration/hospital)');
+  }
+  if (medicinesCount === 0) missing.push('No medicines extracted from prescription');
+
+  // Signature/stamp can be hard to detect from mobile photos, so this is advisory only.
+  if (!(signaturePresent || stampPresent)) {
+    flagged.push('No doctor signature/stamp clearly detected');
+  }
+  if (modelConfidence < 0.35) {
+    flagged.push('Low OCR confidence');
+  }
+  if (authenticityLikelihood > 0 && authenticityLikelihood < 0.35) {
+    flagged.push('Low authenticity likelihood from vision model');
+  }
+
+  const hasCoreDoctorInfo = doctorNameOk && (doctorAddressOk || registrationOk || hospitalOk);
+  const hasMedicines = medicinesCount > 0;
+  const hardRisk = modelConfidence < 0.2 || (authenticityLikelihood > 0 && authenticityLikelihood < 0.2);
+  const confidenceScore = Math.round(Math.max(modelConfidence, authenticityLikelihood) * 100);
+  // Business override requested: confidence above 50% should auto-approve.
+  const autoApproveByConfidence = confidenceScore > 50;
+  const requiredManualReview = autoApproveByConfidence ? false : (!hasCoreDoctorInfo || !hasMedicines || hardRisk);
+
+  return {
+    decision: requiredManualReview ? 'PENDING_PHARMACIST' : 'AUTO_VALIDATED',
+    validationStatus: requiredManualReview ? 'manual_review_required' : 'validated',
+    canProceedToNextStep: !requiredManualReview,
+    requiredManualReview,
+    isOriginalLikely: !requiredManualReview,
+    confidenceScore,
+    missing,
+    flagged,
+    doctorChecks: {
+      doctorName: doctorNameOk,
+      doctorAddress: doctorAddressOk,
+      registrationNo: registrationOk,
+      hospitalName: hospitalOk,
+      signaturePresent,
+      stampPresent,
+    },
+  };
+}
 
 // ── Gemini API call with model fallback chain ───────────────────────────
 async function callGeminiWithFallback(payload) {
@@ -97,6 +295,13 @@ Return ONLY valid JSON (no markdown, no backticks, no extra text):
 {
   "patient_name": "string or null",
   "doctor_name": "string or null",
+  "doctor_address": "string or null",
+  "registration_no": "string or null",
+  "hospital_name": "string or null",
+  "issue_date": "YYYY-MM-DD or null",
+  "signature_present": true or false,
+  "stamp_present": true or false,
+  "authenticity_likelihood": 0.0 to 1.0,
   "medicines": [
     {
       "name": "medicine name exactly as written",
@@ -156,10 +361,18 @@ Be thorough. Extract every medicine name. Use "N/A" for missing fields. Infer qu
     return {
       patient_name: null,
       doctor_name: null,
+      doctor_address: null,
+      registration_no: null,
+      hospital_name: null,
+      issue_date: null,
+      signature_present: false,
+      stamp_present: false,
+      authenticity_likelihood: 0,
       medicines: [],
       abbreviations: {},
       diagnosis: null,
       doctor_notes: rawText.slice(0, 300),
+      confidence_score: 0,
     };
   }
 }
@@ -174,36 +387,7 @@ async function matchInventory(extractedMedicines) {
     if (!searchName) continue;
 
     try {
-      // Try multiple search strategies
-      let dbMed = null;
-
-      // 1) Exact case-insensitive match
-      dbMed = await Medicine.findOne({
-        name: { $regex: new RegExp(`^${escapeRegex(searchName)}$`, 'i') },
-        isActive: true,
-      }).lean();
-
-      // 2) Contains match (partial name)
-      if (!dbMed) {
-        dbMed = await Medicine.findOne({
-          name: { $regex: new RegExp(escapeRegex(searchName), 'i') },
-          isActive: true,
-        }).lean();
-      }
-
-      // 3) Try first word (generic name matching)
-      if (!dbMed) {
-        const firstWord = searchName.split(/\s+/)[0];
-        if (firstWord.length >= 3) {
-          dbMed = await Medicine.findOne({
-            $or: [
-              { name: { $regex: new RegExp(escapeRegex(firstWord), 'i') } },
-              { genericName: { $regex: new RegExp(escapeRegex(firstWord), 'i') } },
-            ],
-            isActive: true,
-          }).lean();
-        }
-      }
+      const dbMed = await findMedicineWithFallback(searchName);
 
       if (dbMed) {
         const inStock = (dbMed.stockQuantity || 0) > 0;
@@ -230,6 +414,7 @@ async function matchInventory(extractedMedicines) {
           unavailable.push({ ...entry, reason: 'Out of stock' });
         }
       } else {
+        const nonMedicine = isLikelyNonMedicine(searchName);
         unavailable.push({
           prescriptionName: searchName,
           matchedName: null,
@@ -243,7 +428,7 @@ async function matchInventory(extractedMedicines) {
           quantity: med.quantity || 1,
           form: med.form || '',
           notes: med.notes || '',
-          reason: 'Not found in inventory',
+          reason: nonMedicine ? 'Not a medicine' : 'Not found in inventory',
         });
       }
     } catch (err) {
@@ -329,6 +514,7 @@ Use the exact medicine names as keys. Be accurate and practical.`;
 async function processPrescriptionImage(base64Image, mimeType) {
   // Step 1: OCR extraction via Gemini
   const extracted = await extractFromImage(base64Image, mimeType);
+  const validation = evaluatePrescriptionValidity(extracted);
 
   if (!extracted.medicines || extracted.medicines.length === 0) {
     return {
@@ -340,8 +526,17 @@ async function processPrescriptionImage(base64Image, mimeType) {
       abbreviations: extracted.abbreviations || {},
       patient: extracted.patient_name || null,
       doctor: extracted.doctor_name || null,
+      doctorAddress: extracted.doctor_address || null,
+      registrationNo: extracted.registration_no || null,
+      hospitalName: extracted.hospital_name || null,
+      issueDate: extracted.issue_date || null,
+      signaturePresent: Boolean(extracted.signature_present),
+      stampPresent: Boolean(extracted.stamp_present),
+      authenticityLikelihood: Number(extracted.authenticity_likelihood || 0),
       diagnosis: extracted.diagnosis || null,
       doctorNotes: extracted.doctor_notes || null,
+      confidenceScore: Number(extracted.confidence_score || 0),
+      validation,
     };
   }
 
@@ -361,8 +556,17 @@ async function processPrescriptionImage(base64Image, mimeType) {
     abbreviations: extracted.abbreviations || {},
     patient: extracted.patient_name || null,
     doctor: extracted.doctor_name || null,
+    doctorAddress: extracted.doctor_address || null,
+    registrationNo: extracted.registration_no || null,
+    hospitalName: extracted.hospital_name || null,
+    issueDate: extracted.issue_date || null,
+    signaturePresent: Boolean(extracted.signature_present),
+    stampPresent: Boolean(extracted.stamp_present),
+    authenticityLikelihood: Number(extracted.authenticity_likelihood || 0),
     diagnosis: extracted.diagnosis || null,
     doctorNotes: extracted.doctor_notes || null,
+    confidenceScore: Number(extracted.confidence_score || 0),
+    validation,
   };
 }
 

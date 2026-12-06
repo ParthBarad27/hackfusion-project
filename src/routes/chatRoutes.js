@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/auth');
+const User = require('../models/User');
 const { upload } = require('../middleware/upload');
 const {
   startChat,
@@ -28,7 +29,14 @@ router.post('/symptom-suggest', protect, async (req, res) => {
     if (!symptoms || !age) {
       return res.status(400).json({ success: false, error: 'symptoms and age are required' });
     }
-    const result = await processSymptomConsultation(symptoms, age, allergies || 'none');
+
+    let userCity = '';
+    if (req.user?.id) {
+      const me = await User.findById(req.user.id).select('address.city').lean();
+      userCity = me?.address?.city || '';
+    }
+
+    const result = await processSymptomConsultation(symptoms, age, allergies || 'none', { userCity });
     return res.json({ success: true, data: result });
   } catch (err) {
     console.error('[SymptomConsult] Error:', err.message);

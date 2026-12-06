@@ -78,6 +78,24 @@ export default function PendingOrdersPage() {
     staleTime: 0,
   });
 
+  const { data: autoApproveSetting } = useQuery({
+    queryKey: ['pharmacist-orders-auto-approve'],
+    queryFn: () => pharmacistService.getPendingOrdersAutoApproveSetting(),
+  });
+
+  const autoApproveMutation = useMutation({
+    mutationFn: (enabled) => pharmacistService.updatePendingOrdersAutoApproveSetting(enabled),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries(['pharmacist-orders-auto-approve']);
+      queryClient.invalidateQueries(['pharmacist-pending-orders']);
+      queryClient.invalidateQueries(['pharmacist-stats']);
+      toast.success(data?.message || 'Auto-approve setting updated');
+    },
+    onError: (error) => {
+      toast.error(error?.response?.data?.error?.message || 'Failed to update auto-approve setting');
+    },
+  });
+
   // Approve mutation
   const approveMutation = useMutation({
     mutationFn: ({ orderId, notes }) =>
@@ -134,6 +152,7 @@ export default function PendingOrdersPage() {
   };
 
   const selectedReason = watch('reason');
+  const autoApproveEnabled = Boolean(autoApproveSetting?.enabled);
 
   if (isLoading) {
     return (
@@ -146,13 +165,43 @@ export default function PendingOrdersPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="font-['Fraunces'] text-3xl font-bold text-brand.blue border-b-4 border-brand.green pb-4">
-          Pending Orders
-        </h1>
-        <p className="mt-1 text-sm text-gray-600">
-          Review and approve medication orders
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="font-['Fraunces'] text-3xl font-bold text-brand.blue border-b-4 border-brand.green pb-4">
+            Pending Orders
+          </h1>
+          <p className="mt-1 text-sm text-gray-600">
+            Review and approve medication orders
+          </p>
+        </div>
+
+        <Card className="p-4">
+          <div className="flex items-center gap-3">
+            <div>
+              <p className="text-sm font-semibold text-gray-900">Auto-Approve Incoming Orders</p>
+              <p className="text-xs text-gray-600">
+                {autoApproveEnabled
+                  ? 'ON: new pending orders are approved automatically'
+                  : 'OFF: orders require manual approval'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => autoApproveMutation.mutate(!autoApproveEnabled)}
+              className={`relative inline-flex h-8 w-14 items-center rounded-full transition-colors ${
+                autoApproveEnabled ? 'bg-emerald-600' : 'bg-rose-400'
+              }`}
+              disabled={autoApproveMutation.isPending}
+              aria-label="Toggle auto approve pending orders"
+            >
+              <span
+                className={`inline-block h-6 w-6 transform rounded-full bg-white shadow-sm transition-transform ${
+                  autoApproveEnabled ? 'translate-x-7' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+        </Card>
       </div>
 
       {/* Search */}
@@ -331,7 +380,7 @@ export default function PendingOrdersPage() {
                         {aiRecommendation && (
                           <div className="rounded-lg border border-blue-200 bg-blue-50 p-4">
                             <div className="flex items-start gap-3">
-                              <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-blue-100">
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-100">
                                 <Sparkles className="h-5 w-5 text-blue-600" />
                               </div>
                               <div className="flex-1">

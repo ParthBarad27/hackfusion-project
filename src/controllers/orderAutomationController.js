@@ -57,7 +57,7 @@ const checkStock = async (req, res) => {
 const createAutomatedOrder = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { items, paymentMethod, deliveryOption } = req.body;
+    const { items, paymentMethod, deliveryOption, prescriptionId } = req.body;
     // Normalize address: accept both "pincode" and "zipCode" field names
     const rawAddr = req.body.shippingAddress || {};
     const shippingAddress = {
@@ -78,6 +78,7 @@ const createAutomatedOrder = async (req, res) => {
       shippingAddress,
       paymentMethod: paymentMethod || 'cod',
       deliveryOption: deliveryOption || 'standard',
+      prescriptionId,
     });
 
     if (!result.success) {
@@ -115,7 +116,7 @@ const initRazorpayPayment = async (req, res) => {
     const { createRazorpayOrder } = require('../utils/razorpay');
     const Order = require('../models/Order');
     const userId = req.user.id;
-    const { items, deliveryOption } = req.body;
+    const { items, deliveryOption, prescriptionId } = req.body;
     const rawAddr = req.body.shippingAddress || {};
     const shippingAddress = { ...rawAddr, pincode: rawAddr.pincode || rawAddr.zipCode };
 
@@ -129,6 +130,7 @@ const initRazorpayPayment = async (req, res) => {
       userId, items, shippingAddress,
       paymentMethod: 'razorpay',
       deliveryOption: deliveryOption || 'standard',
+      prescriptionId,
     });
     if (!result.success) return errorResponse(res, result.error, 400);
 
